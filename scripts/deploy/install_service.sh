@@ -2204,6 +2204,7 @@ EOF
     if [ "$LEGACY_TAIL_SCRIPT" != "$TARGET_TAIL_SCRIPT" ] && [ -f "$LEGACY_TAIL_SCRIPT" ]; then
         rm -f "$LEGACY_TAIL_SCRIPT"
         log_info "기존 경로의 구버전 로그 스크립트를 정리했습니다: $LEGACY_TAIL_SCRIPT"
+        log_warning "현재 터미널에 이전 경로 캐시가 남아있을 수 있습니다. 즉시 실행하려면 'hash -r'을 실행해주세요."
     fi
 
     register_path
