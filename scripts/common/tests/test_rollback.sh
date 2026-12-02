@@ -183,6 +183,7 @@ done
 printf "%s\n%s\n" "$DEST_APP" "$LOG_APP" | bash "$PKG_V1/deploy/install_service.sh" --user --mode=legacy --type=jar >/dev/null 2>&1
 assert_file_exists "$DEST_APP/libs/app-v1.jar" "1차 설치 JAR 존재"
 assert_file_exists "$DEST_APP/bin/rollback_service.sh" "설치 경로 bin/rollback_service.sh 배치 확인"
+assert_file_exists "$MOCK_HOME/.local/bin/tail-log-mytestapp.sh" "User 모드 표준 경로(~/.local/bin) tail-log 스크립트 생성 확인"
 assert_file_not_exists "$DEST_APP/.rollback" "초기 배포 시 .rollback 미생성"
 
 # 2-2. 2차 덮어쓰기 설치 (v1 스냅샷이 생성되어야 함)
@@ -194,6 +195,7 @@ LATEST_REV=$(basename "$(readlink "$DEST_APP/.rollback/latest")")
 assert_file_exists "$DEST_APP/.rollback/$LATEST_REV/meta.env" "스냅샷 meta.env 생성"
 assert_file_exists "$DEST_APP/.rollback/$LATEST_REV/app_files.tar.gz" "스냅샷 app_files.tar.gz 생성"
 assert_file_exists "$DEST_APP/.rollback/$LATEST_REV/system/service.unit" "스냅샷 service.unit 백업"
+assert_file_exists "$DEST_APP/.rollback/$LATEST_REV/system/tail-log.sh" "스냅샷 tail-log.sh 백업"
 
 # 2-3. --list 출력 확인
 LIST_OUT=$(bash "$DEST_APP/bin/rollback_service.sh" --list 2>&1)

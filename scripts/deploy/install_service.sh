@@ -53,7 +53,7 @@ for arg in "$@"; do
         --help|-h)
             echo "사용법: $0 [옵션] [설치_경로]"
             echo "  --sudo, --root, --system   시스템(root) 모드로 설치 (기본 설치 경로: /opt/<appName>)"
-            echo "  --user, --non-root         일반 사용자(Non-root) 모드로 설치 (기본값, ~/apps/<appName>)"
+            echo "  --user, --non-root         일반 사용자(Non-root) 모드로 설치 (기본값, ~/.local/share/<appName>)"
             echo "  --mode=<legacy|docker>     배포 방식 지정 (legacy 또는 docker)"
             echo "  --type=<jar|tomcat>        런타임 엔진 지정 (jar 또는 tomcat)"
             echo "  --tomcat-home=<경로>       호스트 Apache Tomcat 설치 경로(CATALINA_HOME) 지정"
@@ -109,13 +109,13 @@ USER_HOME=$(getent passwd "$REAL_USER" 2>/dev/null | cut -d: -f6)
 [ -z "$USER_HOME" ] && USER_HOME="$HOME"
 SERVICE_GROUP=$(id -gn "$REAL_USER" 2>/dev/null || id -gn 2>/dev/null || echo "users")
 
-# 기본 설치 및 로그 위치 정의
+# 기본 설치 및 로그 위치 정의 (Linux FHS / XDG 표준)
 if [ "$IS_USER_MODE" -eq 1 ]; then
-    DEFAULT_INSTALL_DIR="${POSITIONAL_INSTALL_DIR:-${INSTALL_DIR:-$USER_HOME/apps/$APP_NAME}}"
-    DEFAULT_LOG_BASE="$USER_HOME/logs/$APP_NAME"
+    DEFAULT_INSTALL_DIR="${POSITIONAL_INSTALL_DIR:-${INSTALL_DIR:-$USER_HOME/.local/share/$APP_NAME}}"
+    DEFAULT_LOG_BASE="$USER_HOME/.local/state/$APP_NAME/log"
 else
     DEFAULT_INSTALL_DIR="${POSITIONAL_INSTALL_DIR:-${INSTALL_DIR:-/opt/$APP_NAME}}"
-    DEFAULT_LOG_BASE="/log/$APP_NAME"
+    DEFAULT_LOG_BASE="/var/log/$APP_NAME"
 fi
 
 # 전역 변수 (함수 내에서 설정됨)
@@ -161,8 +161,8 @@ validate_path_writable() {
                 echo -e "   2) 또는 시스템 모드(--sudo)로 설치:"
                 echo -e "      ${CYAN}sudo ./install_service.sh --sudo${NC}"
                 echo -e "   3) 또는 일반 사용자 모드 권장 경로 사용:"
-                echo -e "      - 설치 위치: ${GREEN}$USER_HOME/apps/$APP_NAME${NC}"
-                echo -e "      - 로그 경로: ${GREEN}$USER_HOME/logs/$APP_NAME${NC}"
+                echo -e "      - 설치 위치: ${GREEN}$USER_HOME/.local/share/$APP_NAME${NC}"
+                echo -e "      - 로그 경로: ${GREEN}$USER_HOME/.local/state/$APP_NAME/log${NC}"
                 echo ""
 
                 if [ -t 0 ] && command -v sudo >/dev/null 2>&1; then
@@ -214,8 +214,8 @@ validate_path_writable() {
             echo -e "   2) 또는 시스템 모드(--sudo)로 설치:"
             echo -e "      ${CYAN}sudo ./install_service.sh --sudo${NC}"
             echo -e "   3) 또는 일반 사용자 모드 권장 경로 사용:"
-            echo -e "      - 설치 위치: ${GREEN}$USER_HOME/apps/$APP_NAME${NC}"
-            echo -e "      - 로그 경로: ${GREEN}$USER_HOME/logs/$APP_NAME${NC}"
+            echo -e "      - 설치 위치: ${GREEN}$USER_HOME/.local/share/$APP_NAME${NC}"
+            echo -e "      - 로그 경로: ${GREEN}$USER_HOME/.local/state/$APP_NAME/log${NC}"
             echo ""
 
             if [ -t 0 ] && command -v sudo >/dev/null 2>&1; then
@@ -697,15 +697,22 @@ create_rollback_snapshot() {
             fi
         fi
     else
+        if [ -f "/etc/logrotate.d/$APP_NAME" ]; then
+            cp -p "/etc/logrotate.d/$APP_NAME" "$SNAP_DIR/system/logrotate.conf" 2>/dev/null || cp "/etc/logrotate.d/$APP_NAME" "$SNAP_DIR/system/logrotate.conf"
+        fi
         if [ -f "/etc/cron.d/$APP_NAME" ]; then
             cp -p "/etc/cron.d/$APP_NAME" "$SNAP_DIR/system/cron.entry" 2>/dev/null || cp "/etc/cron.d/$APP_NAME" "$SNAP_DIR/system/cron.entry"
             echo "system" > "$SNAP_DIR/system/cron.type"
         fi
     fi
 
-    local TAIL_SCRIPT="$USER_HOME/bin/tail-log-${APP_NAME}.sh"
+    local TAIL_SCRIPT
+    TAIL_SCRIPT="$(get_tail_bin_dir "$PREV_IS_USER_MODE" "$USER_HOME")/tail-log-${APP_NAME}.sh"
+    local LEGACY_TAIL_SCRIPT="$USER_HOME/bin/tail-log-${APP_NAME}.sh"
     if [ -f "$TAIL_SCRIPT" ]; then
         cp -p "$TAIL_SCRIPT" "$SNAP_DIR/system/tail-log.sh" 2>/dev/null || cp "$TAIL_SCRIPT" "$SNAP_DIR/system/tail-log.sh"
+    elif [ -f "$LEGACY_TAIL_SCRIPT" ]; then
+        cp -p "$LEGACY_TAIL_SCRIPT" "$SNAP_DIR/system/tail-log.sh" 2>/dev/null || cp "$LEGACY_TAIL_SCRIPT" "$SNAP_DIR/system/tail-log.sh"
     fi
 
     # Tomcat 호스트 설정 백업 (외부 CATALINA_HOME 사용 시)
@@ -935,7 +942,7 @@ prompt_log_path() {
         fi
     fi
 
-    local DEFAULT_LOG_PATH="${DEFAULT_LOG_BASE:-/log/$APP_NAME}"
+    local DEFAULT_LOG_PATH="${DEFAULT_LOG_BASE:-/var/log/$APP_NAME}"
     if [ -n "$LOG_PATH" ]; then
         DEFAULT_LOG_PATH="$LOG_PATH"
     fi
@@ -1132,7 +1139,8 @@ copy_legacy_files() {
     # 권한 설정
     chmod 755 "$DEST_DIR/bin/"*.sh
     chmod 644 "$DEST_DIR/libs/"*.jar
-    find "$DEST_DIR/config" -type f -exec chmod 644 {} +
+    # config 내 설정 파일(application.yml, application.env 등) 보안 권한 (600, 소유자 전용 읽기/쓰기)
+    find "$DEST_DIR/config" -type f -exec chmod 600 {} +
     find "$DEST_DIR/config" -type d -exec chmod 755 {} +
 
     # 배포된 파일 소유권 설정 (현재 로그인 유저)
@@ -1173,8 +1181,14 @@ configure_legacy_env() {
     chown "$REAL_USER:$SERVICE_GROUP" "$DEST_PROP_FILE"
     log_info "환경 설정 파일에 LOG_PATH 저장 완료."
 
-    # PID_FILE 설정
-    NEW_PID_FILE="$DEST_DIR/run/application.pid"
+    # PID_FILE 설정 (Linux FHS / XDG_RUNTIME_DIR 표준)
+    NEW_PID_FILE="$(get_pid_file_path "$IS_USER_MODE" "$APP_NAME" "$DEST_DIR")"
+    local PID_DIR
+    PID_DIR="$(dirname "$NEW_PID_FILE")"
+    if [ ! -d "$PID_DIR" ]; then
+        mkdir -p "$PID_DIR" 2>/dev/null || true
+    fi
+    chown "$REAL_USER:$SERVICE_GROUP" "$PID_DIR" 2>/dev/null || true
     if grep -q "^PID_FILE=" "$DEST_PROP_FILE"; then
         sed -i "/^PID_FILE=/c\\PID_FILE=\"$NEW_PID_FILE\"" "$DEST_PROP_FILE"
     else
@@ -1274,6 +1288,8 @@ register_legacy_service() {
     START_SCRIPT="$DEST_DIR/bin/start.sh"
     STOP_SCRIPT="$DEST_DIR/bin/stop.sh"
 
+    local SERVICE_PID_FILE="${NEW_PID_FILE:-$(get_pid_file_path "$IS_USER_MODE" "$APP_NAME" "$DEST_DIR")}"
+
     # 1. 일반 사용자 모드 (--user)
     if [ "$IS_USER_MODE" -eq 1 ]; then
         if command -v systemctl >/dev/null 2>&1; then
@@ -1292,7 +1308,7 @@ WorkingDirectory=$DEST_DIR
 $( [ -n "$SYSTEMD_EXTRA_ENV" ] && echo -e "$SYSTEMD_EXTRA_ENV" )
 ExecStart=$START_SCRIPT
 ExecStop=$STOP_SCRIPT
-PIDFile=$DEST_DIR/run/application.pid
+PIDFile=$SERVICE_PID_FILE
 Restart=always
 
 [Install]
@@ -1345,10 +1361,12 @@ User=$REAL_USER
 Group=$SERVICE_GROUP
 Type=forking
 WorkingDirectory=$DEST_DIR
+RuntimeDirectory=$APP_NAME
+RuntimeDirectoryMode=0755
 $( [ -n "$SYSTEMD_EXTRA_ENV" ] && echo -e "$SYSTEMD_EXTRA_ENV" )
 ExecStart=$START_SCRIPT
 ExecStop=$STOP_SCRIPT
-PIDFile=$DEST_DIR/run/application.pid
+PIDFile=$SERVICE_PID_FILE
 Restart=always
 
 [Install]
@@ -1692,7 +1710,8 @@ copy_docker_files() {
 
     # 권한 설정
     chmod 755 "$DEST_DIR/bin/"*.sh
-    find "$DEST_DIR/config" -type f -exec chmod 644 {} +
+    # config 내 설정 파일(application.yml, application.env 등) 보안 권한 (600, 소유자 전용 읽기/쓰기)
+    find "$DEST_DIR/config" -type f -exec chmod 600 {} +
     find "$DEST_DIR/config" -type d -exec chmod 755 {} +
 
     # 배포된 파일 소유권 설정 (현재 로그인 유저)
@@ -2046,6 +2065,32 @@ register_cron() {
         return 0
     fi
 
+    # 시스템 모드(--sudo): Linux 표준 logrotate(/etc/logrotate.d) 우선 등록, 미지원 시 /etc/cron.d 폴백
+    if [ -d "/etc/logrotate.d" ]; then
+        local TARGET_LOGROTATE_FILE="/etc/logrotate.d/$APP_NAME"
+        cat <<EOF > "$TARGET_LOGROTATE_FILE"
+$LOG_PATH/*.log $LOG_PATH/app/*.log {
+    daily
+    rotate 30
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+    su $REAL_USER $SERVICE_GROUP
+}
+EOF
+        chmod 644 "$TARGET_LOGROTATE_FILE"
+        log_success "로그 로테이션이 등록되었습니다: $TARGET_LOGROTATE_FILE"
+
+        # 기존 구버전 /etc/cron.d 엔트리 정리
+        if [ -f "/etc/cron.d/$APP_NAME" ]; then
+            rm -f "/etc/cron.d/$APP_NAME"
+            log_info "기존 /etc/cron.d/$APP_NAME 설정을 logrotate로 전환하여 정리했습니다."
+        fi
+        return 0
+    fi
+
     local TARGET_CRON_FILE="/etc/cron.d/$APP_NAME"
     if [ -d "/etc/cron.d" ] && [ -f "$SRC_CRON_FILE" ]; then
         sed -e "s|@REAL_USER@|$REAL_USER|g" \
@@ -2057,27 +2102,32 @@ register_cron() {
         log_success "Cron 작업이 등록되었습니다: $TARGET_CRON_FILE"
     else
         if [ ! -d "/etc/cron.d" ]; then
-            log_warning "/etc/cron.d 디렉토리가 존재하지 않습니다."
+            log_warning "/etc/logrotate.d 및 /etc/cron.d 디렉토리가 존재하지 않습니다."
         fi
         if [ ! -f "$SRC_CRON_FILE" ]; then
             log_warning "Cron 설정 템플릿을 찾을 수 없습니다: $SRC_CRON_FILE"
         fi
-        log_warning "Cron 등록을 건너뜁니다."
+        log_warning "로그 정리 설정 등록을 건너뜁니다."
     fi
 }
 
 # @description tail-log 편의 스크립트 생성
 create_tail_log_script() {
     log_step "유틸리티 스크립트 생성 중..."
-    local USER_BIN="$USER_HOME/bin"
-    if [ ! -d "$USER_BIN" ]; then
-        log_info "사용자 bin 디렉토리 생성: $USER_BIN"
-        mkdir -p "$USER_BIN"
-        chown $REAL_USER:$SERVICE_GROUP "$USER_BIN"
+    local TAIL_BIN_DIR
+    TAIL_BIN_DIR="$(get_tail_bin_dir "$IS_USER_MODE" "$USER_HOME")"
+    if [ ! -d "$TAIL_BIN_DIR" ]; then
+        log_info "유틸리티 bin 디렉토리 생성: $TAIL_BIN_DIR"
+        mkdir -p "$TAIL_BIN_DIR"
+        if [ "$IS_USER_MODE" -eq 1 ]; then
+            chown "$REAL_USER:$SERVICE_GROUP" "$TAIL_BIN_DIR" 2>/dev/null || true
+        else
+            chmod 755 "$TAIL_BIN_DIR" 2>/dev/null || true
+        fi
     fi
 
     local TAIL_SCRIPT_NAME="tail-log-${APP_NAME}.sh"
-    local TARGET_TAIL_SCRIPT="$USER_BIN/$TAIL_SCRIPT_NAME"
+    local TARGET_TAIL_SCRIPT="$TAIL_BIN_DIR/$TAIL_SCRIPT_NAME"
 
     if [ "$DEPLOY_MODE" = "docker" ]; then
         cat <<'EOF' > "$TARGET_TAIL_SCRIPT"
@@ -2140,28 +2190,49 @@ EOF
     sed -i "s|APP_NAME_PLACEHOLDER|$APP_NAME|g" "$TARGET_TAIL_SCRIPT"
     sed -i "s|DEST_DIR_PLACEHOLDER|$DEST_DIR|g" "$TARGET_TAIL_SCRIPT"
 
-    chown $REAL_USER:$SERVICE_GROUP "$TARGET_TAIL_SCRIPT"
-    chmod +x "$TARGET_TAIL_SCRIPT"
+    if [ "$IS_USER_MODE" -eq 0 ]; then
+        chown root:root "$TARGET_TAIL_SCRIPT" 2>/dev/null || true
+        chmod 755 "$TARGET_TAIL_SCRIPT"
+    else
+        chown "$REAL_USER:$SERVICE_GROUP" "$TARGET_TAIL_SCRIPT" 2>/dev/null || true
+        chmod +x "$TARGET_TAIL_SCRIPT"
+    fi
     log_success "로그 확인 스크립트 생성 완료: $TARGET_TAIL_SCRIPT"
+
+    # 기존 구 경로(~/bin)에 남아있는 구버전 스크립트 정리
+    local LEGACY_TAIL_SCRIPT="$USER_HOME/bin/$TAIL_SCRIPT_NAME"
+    if [ "$LEGACY_TAIL_SCRIPT" != "$TARGET_TAIL_SCRIPT" ] && [ -f "$LEGACY_TAIL_SCRIPT" ]; then
+        rm -f "$LEGACY_TAIL_SCRIPT"
+        log_info "기존 경로의 구버전 로그 스크립트를 정리했습니다: $LEGACY_TAIL_SCRIPT"
+    fi
 
     register_path
 }
 
-# @description PATH 환경 변수 등록 (~/.zshrc, ~/.bashrc 등)
+# @description PATH 환경 변수 등록 (--user: ~/.local/bin 프로파일 등록, --sudo: /usr/local/bin 확인)
 register_path() {
+    # 시스템 모드(--sudo)는 시스템 표준 경로(/usr/local/bin)를 사용하므로 사용자 쉘 프로파일을 수정하지 않음
+    if [ "$IS_USER_MODE" -eq 0 ]; then
+        if [[ ":$PATH:" != *":/usr/local/bin:"* ]]; then
+            log_info "현재 세션 PATH에 /usr/local/bin 이 포함되어 있지 않습니다. 필요 시 PATH에 추가해주세요."
+        fi
+        return
+    fi
+
     log_step "PATH 환경 변수 등록"
-    local USER_BIN="$USER_HOME/bin"
+    local USER_BIN
+    USER_BIN="$(get_tail_bin_dir "$IS_USER_MODE" "$USER_HOME")"
 
     # 쉘 프로파일 파일 목록
     local RC_FILES=(".zshrc" ".bashrc" ".bash_profile" ".profile")
 
-    # 1. 현재 sudo 세션의 PATH에 이미 포함된 경우
+    # 1. 현재 세션의 PATH에 이미 포함된 경우
     if [[ ":$PATH:" == *":$USER_BIN:"* ]]; then
         log_info "PATH에 이미 $USER_BIN 이 포함되어 있습니다."
         return
     fi
 
-    # 2. sudo로 실행 시 $PATH에 없더라도 프로파일에 이미 등록된 경우 체크
+    # 2. 프로파일에 이미 등록된 경우 체크
     local ALREADY_REGISTERED=0
     local REGISTERED_FILE=""
     for rcfile in "${RC_FILES[@]}"; do
@@ -2175,7 +2246,6 @@ register_path() {
 
     if [ "$ALREADY_REGISTERED" -eq 1 ]; then
         log_info "$USER_BIN 이 $REGISTERED_FILE 에 이미 등록되어 있습니다."
-        log_info "(sudo 실행 환경이라 현재 세션 PATH에는 반영되지 않습니다. 정상입니다.)"
         return
     fi
 
@@ -2218,8 +2288,13 @@ check_legacy_service_status() {
     fi
 
     if [ -z "$CURRENT_PID" ] || [ "$CURRENT_PID" = "0" ]; then
-        if [ -f "$DEST_DIR/run/application.pid" ]; then
-            CURRENT_PID=$(cat "$DEST_DIR/run/application.pid" 2>/dev/null)
+        local CHECK_PID_FILE="${NEW_PID_FILE:-}"
+        if [ -z "$CHECK_PID_FILE" ] && [ -f "$DEST_DIR/bin/.env" ]; then
+            CHECK_PID_FILE=$(grep "^PID_FILE=" "$DEST_DIR/bin/.env" 2>/dev/null | head -n 1 | cut -d'=' -f2- | tr -d '"' | tr -d "'")
+        fi
+        CHECK_PID_FILE="${CHECK_PID_FILE:-$DEST_DIR/run/application.pid}"
+        if [ -f "$CHECK_PID_FILE" ]; then
+            CURRENT_PID=$(cat "$CHECK_PID_FILE" 2>/dev/null)
         fi
     fi
     CURRENT_PID="${CURRENT_PID:-Unknown}"

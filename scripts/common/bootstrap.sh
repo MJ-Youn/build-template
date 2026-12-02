@@ -38,6 +38,31 @@ else
 
     # 기본 유틸리티 함수 폴백
     add_path_to_profile() { return 1; }
+    get_tail_bin_dir() {
+        local is_user_mode="${1:-1}"
+        local user_home="${2:-$HOME}"
+        if [ "$is_user_mode" -eq 1 ]; then
+            echo "$user_home/.local/bin"
+        else
+            echo "/usr/local/bin"
+        fi
+    }
+    get_pid_file_path() {
+        local is_user_mode="${1:-1}"
+        local app_name="$2"
+        local dest_dir="$3"
+        if [ "$is_user_mode" -eq 0 ]; then
+            echo "/run/${app_name}/${app_name}.pid"
+        else
+            if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -w "$XDG_RUNTIME_DIR" ]; then
+                echo "$XDG_RUNTIME_DIR/${app_name}/${app_name}.pid"
+            elif [ -d "/run/user/$(id -u)" ] && [ -w "/run/user/$(id -u)" ]; then
+                echo "/run/user/$(id -u)/${app_name}/${app_name}.pid"
+            else
+                echo "${dest_dir}/run/${app_name}.pid"
+            fi
+        fi
+    }
     is_safe_path() {
         local path=$1
         if [ -z "$path" ]; then return 1; fi

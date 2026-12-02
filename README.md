@@ -16,7 +16,7 @@
 
 ```groovy
 plugins {
-    id 'io.github.mj-youn.distribution' version '3.6.0'
+    id 'io.github.mj-youn.distribution' version '3.6.1'
 }
 ```
 
@@ -68,7 +68,7 @@ For complete English documentation, see [**distribution-gradle-plugin/README.md*
 
 ```groovy
 plugins {
-    id 'io.github.mj-youn.distribution' version '3.6.0'
+    id 'io.github.mj-youn.distribution' version '3.6.1'
 }
 ```
 
@@ -90,7 +90,7 @@ plugins {
         <plugin>
             <groupId>io.github.mj-youn</groupId>
             <artifactId>distribution-maven-plugin</artifactId>
-            <version>3.6.0</version>
+            <version>3.6.1</version>
             <executions>
                 <execution>
                     <goals><goal>package</goal></goals>
@@ -136,7 +136,7 @@ Gradle 프레임워크 기본 내장 `help` 태스크와의 충돌을 방지하�
     ```text
     > Task :distHelp
     ================================================================================
-    🚀 [Distribution Plugin 3.6.0] 빌드 및 배포 가이드
+    🚀 [Distribution Plugin 3.6.1] 빌드 및 배포 가이드
     ================================================================================
 
     [📦 JAR 모드 명령어 (Executable JAR 배포)]
@@ -208,9 +208,9 @@ Maven 플러그인은 표준 문법인 `플러그인Prefix:Goal` 형식으로 �
 - **실행 결과 샘플**:
 
     ```text
-    [INFO] --- distribution:3.6.0:help (default-cli) @ my-service ---
+    [INFO] --- distribution:3.6.1:help (default-cli) @ my-service ---
     [INFO] ================================================================================
-    🚀 [Distribution Maven Plugin 3.6.0] 빌드 및 배포 가이드
+    🚀 [Distribution Maven Plugin 3.6.1] 빌드 및 배포 가이드
     ================================================================================
 
     [📦 JAR 모드 명령어 (Executable JAR 배포)]
@@ -418,7 +418,9 @@ mvn distribution:showDocker               # JAR vs Tomcat Dockerfile 비교 콘�
 인프라(Docker) 환경변수와 애플리케이션(Spring Boot) 런타임 환경변수를 명확히 분리하여 각각 목적에 맞는 표준 파일로 생성합니다.
 
 #### 1) 🐳 Docker Compose 환경설정 생성 (`initEnv`)
+
 호스트 및 Docker Compose 구동에 필요한 환경변수 파일(`.env`)을 생성합니다:
+
 ```bash
 # 🐘 Gradle 환경
 ./gradlew initEnv                     # 프로젝트 루트에 기본 .env 파일 생성
@@ -434,7 +436,9 @@ mvn distribution:initEnv -Dforce=true       # 이미 존재하는 파일을 강�
 ```
 
 #### 2) ☕ Spring Boot 런타임 환경설정 생성 (`initApplicationEnv`)
+
 컨테이너 내부 및 Java 애플리케이션 실행을 위한 런타임 파일(`application.env`)을 생성합니다:
+
 ```bash
 # 🐘 Gradle 환경
 ./gradlew initApplicationEnv                # config.profiles/dev/application-dev.env 생성
@@ -485,6 +489,7 @@ mvn distribution:package-docker -Denv=prod
 > [!TIP]
 > **🐧 Ubuntu/Debian 일반 사용자(Non-root) Docker 배포 사전 준비**:
 > 일반 사용자가 sudo 없이 Docker 및 `systemctl --user`를 안전하게 구동하려면 다음 두 명령어를 1회 실행해 주세요:
+>
 > ```bash
 > # 1. 사용자를 docker 그룹에 추가
 > sudo usermod -aG docker $USER
@@ -851,3 +856,5 @@ EXTRA_DIRS="flags data uploads"
 플러그인 아키텍처, 단일 원본(SSOT) 리소스 동기화 원리, 로컬 테스트 및 **원클릭 동시 배포(`publishAllPlugins`)**에 대한 상세 내용은 아래 전용 가이드 문서를 참고하시기 바랍니다:
 
 👉 [**Spring Boot Build & Deploy 플랫폼 개발자 및 관리자 가이드 (DEVELOPER_GUIDE.md)**](DEVELOPER_GUIDE.md)
+
+<!-- Antigravity Agent Manager 동기화 테스트 (2026-11-30) -->

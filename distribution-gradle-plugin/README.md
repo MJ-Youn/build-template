@@ -16,15 +16,15 @@
 ### 🌟 Key Features
 
 1. **📦 Zero-Configuration Deployment Infrastructure**:
-   - No need to manually duplicate `scripts/` or `docker/` directories across multiple projects.
-   - Standard deployment scripts (`install_service.sh`, `start.sh`, `stop.sh`, `status.sh`, `utils.sh`) and `Dockerfile` are embedded inside the plugin JAR and automatically bundled into the distribution package.
+    - No need to manually duplicate `scripts/` or `docker/` directories across multiple projects.
+    - Standard deployment scripts (`install_service.sh`, `start.sh`, `stop.sh`, `status.sh`, `utils.sh`) and `Dockerfile` are embedded inside the plugin JAR and automatically bundled into the distribution package.
 2. **🧩 File-Level `@Override` Mechanism**:
-   - Easily customize scripts or Docker configurations by simply placing a file with the same relative path in your project (e.g., `scripts/service/start.sh`).
-   - The plugin automatically favors your local file (**@Override**) while keeping all other unmodified templates from the plugin.
+    - Easily customize scripts or Docker configurations by simply placing a file with the same relative path in your project (e.g., `scripts/service/start.sh`).
+    - The plugin automatically favors your local file (**@Override**) while keeping all other unmodified templates from the plugin.
 3. **🌐 Environment Profile Mapping**:
-   - Pass environment flags such as `-Penv=dev` or `-Penv=prod`. Configuration files from `config.profiles/${env}/` are automatically overlaid into the package's `config/` directory with suffixes stripped to standard file names.
+    - Pass environment flags such as `-Penv=dev` or `-Penv=prod`. Configuration files from `config.profiles/${env}/` are automatically overlaid into the package's `config/` directory with suffixes stripped to standard file names.
 4. **📦 Standardized Distribution Package**:
-   - Packages everything into a single ready-to-deploy `.zip` archive containing executable Spring Boot JAR, service management scripts (Systemd / SysVinit / Docker), and environment configs.
+    - Packages everything into a single ready-to-deploy `.zip` archive containing executable Spring Boot JAR, service management scripts (Systemd / SysVinit / Docker), and environment configs.
 
 ### 💻 Quick Start
 
@@ -35,7 +35,7 @@ plugins {
     id 'java'
     id 'org.springframework.boot' version '3.2.0' // or your Spring Boot version
     // ⭐️ Distribution Plugin
-    id 'io.github.mj-youn.distribution' version '3.6.0'
+    id 'io.github.mj-youn.distribution' version '3.6.1'
 }
 
 // (Optional) Plugin configuration
@@ -49,20 +49,22 @@ distribution {
 ### 🚀 Tasks & Usage
 
 - **Display Plugin Help**:
-  ```bash
-  ./gradlew distHelp
-  ```
+    ```bash
+    ./gradlew distHelp
+    ```
 - **Build Distribution Zip Package**:
-  ```bash
-  ./gradlew package -Penv=dev    # Build development package
-  ./gradlew package -Penv=prod   # Build production package
-  ```
-  The packaged zip file will be generated at: `build/distributions/{appName}-{version}-{env}.zip`.
+
+    ```bash
+    ./gradlew package -Penv=dev    # Build development package
+    ./gradlew package -Penv=prod   # Build production package
+    ```
+
+    The packaged zip file will be generated at: `build/distributions/{appName}-{version}-{env}.zip`.
 
 - **One-stop Build & Auto Deploy**:
-  ```bash
-  ./gradlew deployService -Penv=prod
-  ```
+    ```bash
+    ./gradlew deployService -Penv=prod
+    ```
 
 ### 📦 Output Package Structure
 
@@ -160,7 +162,7 @@ plugins {
     id 'java'
     id 'org.springframework.boot' version '3.4.1' // 또는 프로젝트 버전
     // ⭐️ 배포 플러그인 추가
-    id 'io.github.mj-youn.distribution' version '3.6.0'
+    id 'io.github.mj-youn.distribution' version '3.6.1'
 }
 
 // (선택 사항) 앱 이름 커스텀 및 사용자 정의 토큰/추가 디렉토리 지정

@@ -46,10 +46,11 @@ RUN mkdir -p $CATALINA_HOME/config /log && \
 COPY webapps/ROOT/ $CATALINA_HOME/webapps/ROOT/
 COPY config/ $CATALINA_HOME/config/
 
-# 소유권 최종 부여
+# 소유권 최종 부여 및 config 내 설정 파일 보안 권한(600) 적용
 RUN CLEAN_APP_NAME=$(echo "$APP_NAME" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]//g') && \
     APP_USER="${CLEAN_APP_NAME}user" && \
-    chown -R ${APP_USER}:${APP_USER} $CATALINA_HOME/webapps
+    find $CATALINA_HOME/config -type f -exec chmod 600 {} + && \
+    chown -R ${APP_USER}:${APP_USER} $CATALINA_HOME/webapps $CATALINA_HOME/config
 
 # 서비스 포트 노출
 EXPOSE @httpPort@

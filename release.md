@@ -2,6 +2,46 @@
 
 `io.github.mj-youn.distribution` (Gradle) & `distribution-maven-plugin` (Maven) 빌드/배포 플러그인의 버전별 릴리즈 노트입니다. ✨
 
+## 🎯 [3.6.1] - 2026-12-02
+
+> 🛠️ **Patch Release** — Linux 표준(**FHS 3.0**, **XDG Base Directory**, **systemd `file-hierarchy(7)`**)에 맞춰 `--user` 및 `--sudo` 배포 모드의 유틸리티 스크립트(`tail-log`), 기본 설치·로그·PID 경로 및 로그 로테이션(`/etc/logrotate.d`) 방식을 전면 표준화했습니다.
+
+### ✨ 주요 개선 사항 (Improvements)
+
+#### 1. 📂 `tail-log-*.sh` 유틸리티 스크립트 및 `PATH` 등록 표준화 (`install_service.sh`, `uninstall_service.sh`, `rollback_service.sh`)
+
+- **`--user` 모드**: 기존 `~/bin` 대신 XDG/systemd 표준 경로인 **`~/.local/bin/tail-log-<appName>.sh`**에 생성하며, `$PATH`에 없는 경우에만 쉘 프로파일(`~/.zshrc`, `~/.bashrc` 등)에 등록합니다.
+- **`--sudo` 모드**: FHS 3.0 표준 경로인 **`/usr/local/bin/tail-log-<appName>.sh`**에 생성(권한 `755`, `root:root`)하여 모든 사용자가 실행 가능하도록 개선했으며, 시스템 표준 `PATH`이므로 사용자 쉘 프로파일을 수정하지 않습니다.
+- **레거시 호환성**: 업그레이드/삭제/롤백 시 구 경로(`~/bin/tail-log-<appName>.sh`) 잔여 파일도 함께 탐색·백업·정리하도록 보완했습니다.
+
+#### 2. 🗂️ 기본 설치 경로 및 기본 로그 경로 표준화 (`install_service.sh`)
+
+- **기본 설치 경로 (`DEFAULT_INSTALL_DIR`)**:
+    - `--user` 모드: `~/.local/share/<appName>` (기존 `~/apps/<appName>`)
+    - `--sudo` 모드: `/opt/<appName>` (FHS 표준 유지)
+- **기본 로그 경로 (`DEFAULT_LOG_BASE`, Legacy & Docker 공통)**:
+    - `--user` 모드: `~/.local/state/<appName>/log` (기존 `~/logs/<appName>`)
+    - `--sudo` 모드: `/var/log/<appName>` (기존 `/log/<appName>`)
+
+#### 3. 🆔 PID 파일 및 `RuntimeDirectory` 표준화 (`install_service.sh`, `uninstall_service.sh`)
+
+- **Legacy 모드 PID 파일 경로 (`get_pid_file_path`)**:
+    - `--sudo` 모드: `/run/<appName>/<appName>.pid` 및 systemd 유닛에 `RuntimeDirectory=<appName>` (`RuntimeDirectoryMode=0755`) 추가
+    - `--user` 모드: `${XDG_RUNTIME_DIR:-/run/user/<uid>}/<appName>/<appName>.pid` 우선 사용 (미지원 환경에서는 `$DEST_DIR/run/<appName>.pid` 자동 폴백)
+    - Docker 모드는 컨테이너 자체 PID 네임스페이스로 관리되므로 기존과 동일하게 호스트 PID 파일을 사용하지 않습니다.
+
+#### 4. 🔄 시스템 모드 로그 로테이션(`logrotate`) 표준 전환 (`install_service.sh`, `uninstall_service.sh`, `rollback_service.sh`)
+
+- **`--sudo` 모드 (Legacy & Docker 공통)**: `/etc/logrotate.d`가 존재하는 환경에서는 `/etc/cron.d/<appName>` 대신 **`/etc/logrotate.d/<appName>`**(`daily`, `rotate 30`, `compress`, `copytruncate`, `su`)을 자동 등록하고, 기존 `/etc/cron.d/<appName>` 엔트리는 정리합니다. (`/etc/logrotate.d` 미존재 시 `/etc/cron.d` 폴백 유지)
+- **스냅샷 백업 및 롤백 지원**: `logrotate.conf` 스냅샷 백업/복원 및 서비스 제거 시 설정 파일 삭제를 지원합니다.
+
+#### 5. 🧪 테스트 및 버전 동기화
+
+- `distribution-gradle-plugin` (Gradle) & `distribution-maven-plugin` (Maven) 패치 버전 `3.6.1` 갱신 및 `README.md`, `README_EN.md`, `DEVELOPER_GUIDE.md`, 플러그인별 README 동기화 완료.
+- `scripts/common/tests/test_rollback.sh` 표준 경로 검증 케이스 보완 및 전체 Bash 테스트 스위트 통과.
+
+---
+
 ## 🎯 [3.6.0] - 2026-11-27
 
 > 🚀 **Minor Release** — 재배포 시 이전 상태 스냅샷 기반 **서비스 롤백(`rollback_service.sh` / `--rollback`)** 기능 신규 탑재, 배포 스크립트(`install_service.sh`, `uninstall_service.sh`) `--help` 지원, 및 `build_deploy.sh` 프로파일 자동 분석(`--profiles`)·직전 배포 프로파일 자동 기억/재사용 기능 추가.

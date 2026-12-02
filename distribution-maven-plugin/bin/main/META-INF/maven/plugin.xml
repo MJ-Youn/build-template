@@ -1,0 +1,887 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin>
+  <name>Distribution Maven Plugin</name>
+  <description>Maven distribution packaging plugin with embedded scripts and JAR/Tomcat dual
+    deployment support (v3.6.1)</description>
+  <groupId>io.github.mj-youn</groupId>
+  <artifactId>distribution-maven-plugin</artifactId>
+  <version>3.6.1</version>
+  <goalPrefix>distribution</goalPrefix>
+  <isolatedRealm>false</isolatedRealm>
+  <inheritedByDefault>true</inheritedByDefault>
+  <mojos>
+    <mojo>
+      <goal>package</goal>
+      <description>표준 배포용 Zip 패키지를 생성합니다. (내장 스크립트 및 로컬 @Override 지원)</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <phase>package</phase>
+      <implementation>io.github.mj_youn.plugin.DistributionMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>project</name>
+          <type>org.apache.maven.project.MavenProject</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>MavenProject 인스턴스</description>
+        </parameter>
+        <parameter>
+          <name>appName</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>패키징 및 스크립트 치환에 사용할 애플리케이션 이름</description>
+        </parameter>
+        <parameter>
+          <name>env</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>활성화할 배포 프로파일 환경 (기본값: dev)</description>
+        </parameter>
+        <parameter>
+          <name>type</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>배포 유형 (jar 또는 tomcat)</description>
+        </parameter>
+        <parameter>
+          <name>packageType</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>배포 유형 (jar 또는 tomcat)</description>
+        </parameter>
+        <parameter>
+          <name>tomcatVersion</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Apache Tomcat 버전 (기본값: 11.0.15)</description>
+        </parameter>
+        <parameter>
+          <name>httpPort</name>
+          <type>int</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>HTTP 서비스 포트 (기본값: 8443)</description>
+        </parameter>
+        <parameter>
+          <name>os</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>배포 대상 OS (linux | windows | all, 기본값: linux)</description>
+        </parameter>
+        <parameter>
+          <name>dockerRegistry</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Docker 원격 레지스트리 URL</description>
+        </parameter>
+        <parameter>
+          <name>dockerImageTag</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Docker 이미지 태그</description>
+        </parameter>
+        <parameter>
+          <name>outputDirectory</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>패키지 산출물 디렉토리 (기본값: target)</description>
+        </parameter>
+        <parameter>
+          <name>extraDirs</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>배포 패키지 루트에 함께 포함할 추가 디렉토리 목록 (공백 또는 콤마 구분)</description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <project default-value="${project}" />
+        <appName default-value="${project.artifactId}" />
+        <env default-value="${env}" />
+        <type implementation="java.lang.String">${type}</type>
+        <packageType default-value="jar">${packageType}</packageType>
+        <tomcatVersion default-value="11.0.15">${tomcatVersion}</tomcatVersion>
+        <httpPort default-value="8443">${httpPort}</httpPort>
+        <os default-value="linux">${os}</os>
+        <dockerRegistry implementation="java.lang.String">${dockerRegistry}</dockerRegistry>
+        <dockerImageTag implementation="java.lang.String">${dockerImageTag}</dockerImageTag>
+        <extraDirs implementation="java.lang.String">${extraDirs}</extraDirs>
+        <outputDirectory default-value="${project.build.directory}" />
+      </configuration>
+    </mojo>
+    <mojo>
+      <goal>packageJar</goal>
+      <description>Spring Boot Executable JAR 배포 전용 Zip 패키지를 생성합니다. (packageType=jar 고정)</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <phase>package</phase>
+      <implementation>io.github.mj_youn.plugin.PackageJarMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>project</name>
+          <type>org.apache.maven.project.MavenProject</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>MavenProject 인스턴스</description>
+        </parameter>
+        <parameter>
+          <name>appName</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>패키징 및 스크립트 치환에 사용할 애플리케이션 이름</description>
+        </parameter>
+        <parameter>
+          <name>env</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>활성화할 배포 프로파일 환경 (기본값: dev)</description>
+        </parameter>
+        <parameter>
+          <name>httpPort</name>
+          <type>int</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>HTTP 서비스 포트 (기본값: 8443)</description>
+        </parameter>
+        <parameter>
+          <name>os</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>배포 대상 OS (linux | windows | all, 기본값: linux)</description>
+        </parameter>
+        <parameter>
+          <name>dockerRegistry</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Docker 원격 레지스트리 URL</description>
+        </parameter>
+        <parameter>
+          <name>dockerImageTag</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Docker 이미지 태그</description>
+        </parameter>
+        <parameter>
+          <name>outputDirectory</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>패키지 산출물 디렉토리 (기본값: target)</description>
+        </parameter>
+        <parameter>
+          <name>extraDirs</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>배포 패키지 루트에 함께 포함할 추가 디렉토리 목록 (공백 또는 콤마 구분)</description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <project default-value="${project}" />
+        <appName default-value="${project.artifactId}" />
+        <env default-value="${env}" />
+        <httpPort default-value="8443">${httpPort}</httpPort>
+        <os default-value="linux">${os}</os>
+        <dockerRegistry implementation="java.lang.String">${dockerRegistry}</dockerRegistry>
+        <dockerImageTag implementation="java.lang.String">${dockerImageTag}</dockerImageTag>
+        <extraDirs implementation="java.lang.String">${extraDirs}</extraDirs>
+        <outputDirectory default-value="${project.build.directory}" />
+      </configuration>
+    </mojo>
+    <mojo>
+      <goal>packageTomcat</goal>
+      <description>Standalone Apache Tomcat 11 배포 전용 Zip 패키지를 생성합니다. (packageType=tomcat 고정)</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <phase>package</phase>
+      <implementation>io.github.mj_youn.plugin.PackageTomcatMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>project</name>
+          <type>org.apache.maven.project.MavenProject</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>MavenProject 인스턴스</description>
+        </parameter>
+        <parameter>
+          <name>appName</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>패키징 및 스크립트 치환에 사용할 애플리케이션 이름</description>
+        </parameter>
+        <parameter>
+          <name>env</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>활성화할 배포 프로파일 환경 (기본값: dev)</description>
+        </parameter>
+        <parameter>
+          <name>tomcatVersion</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Apache Tomcat 버전 (기본값: 11.0.15)</description>
+        </parameter>
+        <parameter>
+          <name>httpPort</name>
+          <type>int</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>HTTP 서비스 포트 (기본값: 8443)</description>
+        </parameter>
+        <parameter>
+          <name>os</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>배포 대상 OS (linux | windows | all, 기본값: linux)</description>
+        </parameter>
+        <parameter>
+          <name>dockerRegistry</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Docker 원격 레지스트리 URL</description>
+        </parameter>
+        <parameter>
+          <name>dockerImageTag</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Docker 이미지 태그</description>
+        </parameter>
+        <parameter>
+          <name>outputDirectory</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>패키지 산출물 디렉토리 (기본값: target)</description>
+        </parameter>
+        <parameter>
+          <name>extraDirs</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>배포 패키지 루트에 함께 포함할 추가 디렉토리 목록 (공백 또는 콤마 구분)</description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <project default-value="${project}" />
+        <appName default-value="${project.artifactId}" />
+        <env default-value="${env}" />
+        <tomcatVersion default-value="11.0.15">${tomcatVersion}</tomcatVersion>
+        <httpPort default-value="8443">${httpPort}</httpPort>
+        <os default-value="linux">${os}</os>
+        <dockerRegistry implementation="java.lang.String">${dockerRegistry}</dockerRegistry>
+        <dockerImageTag implementation="java.lang.String">${dockerImageTag}</dockerImageTag>
+        <extraDirs implementation="java.lang.String">${extraDirs}</extraDirs>
+        <outputDirectory default-value="${project.build.directory}" />
+      </configuration>
+    </mojo>
+    <mojo>
+      <goal>deploy</goal>
+      <description>패키지 빌드 후 Zip을 자동으로 풀어 install_service.sh를 실행하여 서비스를 배포/구동합니다.</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <implementation>io.github.mj_youn.plugin.DeployMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>project</name>
+          <type>org.apache.maven.project.MavenProject</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>MavenProject 인스턴스</description>
+        </parameter>
+        <parameter>
+          <name>appName</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>패키징 및 스크립트 치환에 사용할 애플리케이션 이름</description>
+        </parameter>
+        <parameter>
+          <name>env</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>활성화할 배포 프로파일 환경 (기본값: dev)</description>
+        </parameter>
+        <parameter>
+          <name>outputDirectory</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>패키지 산출물 디렉토리 (기본값: target)</description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <project default-value="${project}" />
+        <appName default-value="${project.artifactId}" />
+        <env default-value="${env}" />
+        <outputDirectory default-value="${project.build.directory}" />
+      </configuration>
+    </mojo>
+    <mojo>
+      <goal>initApplicationEnv</goal>
+      <description>Spring Boot 런타임 환경변수 설정 파일(config.profiles/{profile}/application-{profile}.env)을
+        생성합니다.</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <implementation>io.github.mj_youn.plugin.InitApplicationEnvMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>project</name>
+          <type>org.apache.maven.project.MavenProject</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>MavenProject 인스턴스</description>
+        </parameter>
+        <parameter>
+          <name>basedir</name>
+          <type>java.io.File</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>프로젝트 루트 디렉토리</description>
+        </parameter>
+        <parameter>
+          <name>profile</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>환경설정 프로파일 (dev, prod, all 등)</description>
+        </parameter>
+        <parameter>
+          <name>env</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>profile 파라미터의 별칭</description>
+        </parameter>
+        <parameter>
+          <name>force</name>
+          <type>boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>기존 파일이 존재할 경우 강제 덮어쓰기 여부</description>
+        </parameter>
+        <parameter>
+          <name>overwrite</name>
+          <type>boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>force 파라미터의 별칭</description>
+        </parameter>
+        <parameter>
+          <name>appName</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>서비스 애플리케이션 이름</description>
+        </parameter>
+        <parameter>
+          <name>httpPort</name>
+          <type>int</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>서비스 HTTP 포트</description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <project default-value="${project}" />
+        <basedir default-value="${project.basedir}" />
+        <profile default-value="${profile}" />
+        <env default-value="${env}" />
+        <force default-value="false">${force}</force>
+        <overwrite default-value="false">${overwrite}</overwrite>
+        <appName default-value="${project.artifactId}" />
+        <httpPort default-value="8443">${httpPort}</httpPort>
+      </configuration>
+    </mojo>
+    <mojo>
+      <goal>help</goal>
+      <description>배포 플러그인 사용 가이드 및 명령어 안내를 출력합니다.</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>false</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <implementation>io.github.mj_youn.plugin.HelpMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+    </mojo>
+    <mojo>
+      <goal>distHelp</goal>
+      <description>배포 플러그인 사용 가이드 및 명령어 안내를 출력합니다. (help alias)</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>false</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <implementation>io.github.mj_youn.plugin.DistHelpMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+    </mojo>
+    <mojo>
+      <goal>initDeployScript</goal>
+      <description>프로젝트 루트에 배포 자동화 쉘 스크립트(build_deploy.sh)를 생성합니다.</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <implementation>io.github.mj_youn.plugin.InitDeployScriptMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>basedir</name>
+          <type>java.io.File</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>프로젝트 루트 디렉토리</description>
+        </parameter>
+        <parameter>
+          <name>os</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>배포 스크립트 대상 OS (linux | windows | all)</description>
+        </parameter>
+        <parameter>
+          <name>targetOs</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>배포 스크립트 대상 OS 별칭</description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <basedir default-value="${project.basedir}" />
+        <os default-value="${os}" />
+        <targetOs default-value="${targetOs}" />
+      </configuration>
+    </mojo>
+    <mojo>
+      <goal>initDocker</goal>
+      <description>프로젝트의 docker/ 디렉토리에 배포 유형(JAR 또는 Tomcat)에 맞는 샘플 Dockerfile 및 docker-compose.yml을
+        생성합니다.</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <implementation>io.github.mj_youn.plugin.InitDockerMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>project</name>
+          <type>org.apache.maven.project.MavenProject</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>MavenProject 인스턴스</description>
+        </parameter>
+        <parameter>
+          <name>basedir</name>
+          <type>java.io.File</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>프로젝트 루트 디렉토리</description>
+        </parameter>
+        <parameter>
+          <name>packageType</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>기본 배포 유형 (jar 또는 tomcat)</description>
+        </parameter>
+        <parameter>
+          <name>type</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>배포 유형 CLI 오버라이드</description>
+        </parameter>
+        <parameter>
+          <name>appName</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>애플리케이션 이름</description>
+        </parameter>
+        <parameter>
+          <name>httpPort</name>
+          <type>int</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>HTTP 서비스 포트</description>
+        </parameter>
+        <parameter>
+          <name>tomcatVersion</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Tomcat 버전</description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <project default-value="${project}" />
+        <basedir default-value="${project.basedir}" />
+        <packageType default-value="jar">${packageType}</packageType>
+        <type implementation="java.lang.String">${type}</type>
+        <appName default-value="${project.artifactId}" />
+        <httpPort default-value="8443">${httpPort}</httpPort>
+        <tomcatVersion default-value="11.0.15">${tomcatVersion}</tomcatVersion>
+      </configuration>
+    </mojo>
+    <mojo>
+      <goal>initEnv</goal>
+      <description>Docker Compose 및 컨테이너 환경변수 설정 파일(docker.profiles/{profile}/.env-{profile})을
+        생성합니다.</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <implementation>io.github.mj_youn.plugin.InitEnvMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>project</name>
+          <type>org.apache.maven.project.MavenProject</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>MavenProject 인스턴스</description>
+        </parameter>
+        <parameter>
+          <name>basedir</name>
+          <type>java.io.File</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>프로젝트 루트 디렉토리</description>
+        </parameter>
+        <parameter>
+          <name>profile</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>환경설정 프로파일 (dev, prod, all 등)</description>
+        </parameter>
+        <parameter>
+          <name>env</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>profile 파라미터의 별칭</description>
+        </parameter>
+        <parameter>
+          <name>force</name>
+          <type>boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>기존 파일이 존재할 경우 강제 덮어쓰기 여부</description>
+        </parameter>
+        <parameter>
+          <name>overwrite</name>
+          <type>boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>force 파라미터의 별칭</description>
+        </parameter>
+        <parameter>
+          <name>appName</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>서비스 애플리케이션 이름</description>
+        </parameter>
+        <parameter>
+          <name>httpPort</name>
+          <type>int</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>서비스 HTTP 포트</description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <project default-value="${project}" />
+        <basedir default-value="${project.basedir}" />
+        <profile default-value="${profile}" />
+        <env default-value="${env}" />
+        <force default-value="false">${force}</force>
+        <overwrite default-value="false">${overwrite}</overwrite>
+        <appName default-value="${project.artifactId}" />
+        <httpPort default-value="8443">${httpPort}</httpPort>
+      </configuration>
+    </mojo>
+    <mojo>
+      <goal>showDocker</goal>
+      <description>JAR 배포와 Tomcat 배포의 Docker 컨테이너 구조 및 Dockerfile 차이점을 콘솔에서 확인합니다.</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>false</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <implementation>io.github.mj_youn.plugin.ShowDockerMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+    </mojo>
+    <mojo>
+      <goal>packageDocker</goal>
+      <description>Docker 이미지를 빌드하고 배포용 스크립트와 함께 Zip으로 패키징합니다. (Strategy 1 - 오프라인/폐쇄망용)</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <implementation>io.github.mj_youn.plugin.PackageDockerMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>project</name>
+          <type>org.apache.maven.project.MavenProject</type>
+          <required>true</required>
+          <editable>false</editable>
+        </parameter>
+        <parameter>
+          <name>appName</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+        </parameter>
+        <parameter>
+          <name>env</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+        </parameter>
+        <parameter>
+          <name>outputDirectory</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+        </parameter>
+        <parameter>
+          <name>dockerRegistry</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+        </parameter>
+        <parameter>
+          <name>dockerImageTag</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+        </parameter>
+      </parameters>
+      <configuration>
+        <project default-value="${project}" />
+        <appName default-value="${project.artifactId}" />
+        <env default-value="${env}" />
+        <outputDirectory default-value="${project.build.directory}" />
+        <dockerRegistry implementation="java.lang.String">${dockerRegistry}</dockerRegistry>
+        <dockerImageTag implementation="java.lang.String">${dockerImageTag}</dockerImageTag>
+      </configuration>
+    </mojo>
+    <mojo>
+      <goal>package-docker</goal>
+      <description>Docker 이미지를 빌드하고 배포용 스크립트와 함께 Zip으로 패키징합니다. (packageDocker alias)</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <implementation>io.github.mj_youn.plugin.PackageDockerMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+    </mojo>
+    <mojo>
+      <goal>packageDockerRemote</goal>
+      <description>Docker 이미지를 빌드하고 원격 레지스트리에 Push합니다. (Strategy 2 - CI/CD용)</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <implementation>io.github.mj_youn.plugin.PackageDockerRemoteMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>project</name>
+          <type>org.apache.maven.project.MavenProject</type>
+          <required>true</required>
+          <editable>false</editable>
+        </parameter>
+        <parameter>
+          <name>appName</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+        </parameter>
+        <parameter>
+          <name>env</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+        </parameter>
+        <parameter>
+          <name>outputDirectory</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+        </parameter>
+        <parameter>
+          <name>dockerRegistry</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+        </parameter>
+        <parameter>
+          <name>dockerImageTag</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+        </parameter>
+      </parameters>
+      <configuration>
+        <project default-value="${project}" />
+        <appName default-value="${project.artifactId}" />
+        <env default-value="${env}" />
+        <outputDirectory default-value="${project.build.directory}" />
+        <dockerRegistry implementation="java.lang.String">${dockerRegistry}</dockerRegistry>
+        <dockerImageTag implementation="java.lang.String">${dockerImageTag}</dockerImageTag>
+      </configuration>
+    </mojo>
+    <mojo>
+      <goal>package-docker-remote</goal>
+      <description>Docker 이미지를 빌드하고 원격 레지스트리에 Push합니다. (packageDockerRemote alias)</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <implementation>io.github.mj_youn.plugin.PackageDockerRemoteMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+    </mojo>
+    <mojo>
+      <goal>dockerBuildRemote</goal>
+      <description>Docker 이미지를 빌드하고 원격 레지스트리에 Push합니다. (packageDockerRemote alias)</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <implementation>io.github.mj_youn.plugin.DockerBuildRemoteMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+    </mojo>
+    <mojo>
+      <goal>docker-build-remote</goal>
+      <description>Docker 이미지를 빌드하고 원격 레지스트리에 Push합니다. (packageDockerRemote alias)</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <implementation>io.github.mj_youn.plugin.DockerBuildRemoteMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-lookup</executionStrategy>
+      <threadSafe>true</threadSafe>
+    </mojo>
+  </mojos>
+</plugin>

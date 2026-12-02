@@ -295,11 +295,23 @@ remove_cron() {
         return 0
     fi
 
+    local LOGROTATE_FILE="/etc/logrotate.d/$APP_NAME"
+    if [ -f "$LOGROTATE_FILE" ]; then
+        log_info "로그 로테이션 설정 삭제: $LOGROTATE_FILE"
+        rm -f "$LOGROTATE_FILE"
+        log_success "로그 로테이션 설정이 제거되었습니다."
+    fi
+
     local CRON_FILE="/etc/cron.d/$APP_NAME"
     if [ -f "$CRON_FILE" ]; then
         log_info "Cron 작업 삭제: $CRON_FILE"
-        rm "$CRON_FILE"
+        rm -f "$CRON_FILE"
         log_success "Cron 작업이 제거되었습니다."
+    fi
+
+    # 시스템 모드 런타임 디렉토리(/run/$APP_NAME) 정리
+    if [ -d "/run/$APP_NAME" ]; then
+        rm -rf "/run/$APP_NAME" 2>/dev/null || true
     fi
 }
 
@@ -419,10 +431,18 @@ remove_docker_image() {
 # @description 유틸리티 스크립트 제거 (tail-log 등)
 remove_utility_scripts() {
     log_step "유틸리티 스크립트 정리"
-    local TAIL_SCRIPT="$USER_HOME/bin/tail-log-${APP_NAME}.sh"
+    local TAIL_SCRIPT
+    TAIL_SCRIPT="$(get_tail_bin_dir "$IS_USER_MODE" "$USER_HOME")/tail-log-${APP_NAME}.sh"
     if [ -f "$TAIL_SCRIPT" ]; then
         log_info "로그 확인 스크립트 삭제: $TAIL_SCRIPT"
-        rm "$TAIL_SCRIPT"
+        rm -f "$TAIL_SCRIPT"
+    fi
+
+    # 구 경로(~/bin) 잔여 스크립트도 함께 정리
+    local LEGACY_TAIL_SCRIPT="$USER_HOME/bin/tail-log-${APP_NAME}.sh"
+    if [ "$LEGACY_TAIL_SCRIPT" != "$TAIL_SCRIPT" ] && [ -f "$LEGACY_TAIL_SCRIPT" ]; then
+        log_info "구 경로 로그 확인 스크립트 삭제: $LEGACY_TAIL_SCRIPT"
+        rm -f "$LEGACY_TAIL_SCRIPT"
     fi
 }
 

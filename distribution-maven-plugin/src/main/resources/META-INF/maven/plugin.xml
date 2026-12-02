@@ -2,11 +2,10 @@
 <plugin>
   <name>Distribution Maven Plugin</name>
   <description>Maven distribution packaging plugin with embedded scripts and JAR/Tomcat dual
-    deployment support
-    (v3.6.0)</description>
+    deployment support (v3.6.1)</description>
   <groupId>io.github.mj-youn</groupId>
   <artifactId>distribution-maven-plugin</artifactId>
-  <version>3.6.0</version>
+  <version>3.6.1</version>
   <goalPrefix>distribution</goalPrefix>
   <isolatedRealm>false</isolatedRealm>
   <inheritedByDefault>true</inheritedByDefault>
@@ -372,7 +371,8 @@
     </mojo>
     <mojo>
       <goal>initApplicationEnv</goal>
-      <description>Spring Boot 런타임 환경변수 설정 파일(config.profiles/{profile}/application-{profile}.env)을 생성합니다.</description>
+      <description>Spring Boot 런타임 환경변수 설정 파일(config.profiles/{profile}/application-{profile}.env)을
+        생성합니다.</description>
       <requiresDirectInvocation>false</requiresDirectInvocation>
       <requiresProject>true</requiresProject>
       <requiresReports>false</requiresReports>
@@ -604,7 +604,8 @@
     </mojo>
     <mojo>
       <goal>initEnv</goal>
-      <description>Docker Compose 및 컨테이너 환경변수 설정 파일(docker.profiles/{profile}/.env-{profile})을 생성합니다.</description>
+      <description>Docker Compose 및 컨테이너 환경변수 설정 파일(docker.profiles/{profile}/.env-{profile})을
+        생성합니다.</description>
       <requiresDirectInvocation>false</requiresDirectInvocation>
       <requiresProject>true</requiresProject>
       <requiresReports>false</requiresReports>

@@ -362,6 +362,42 @@ add_path_to_profile() {
     return 1
 }
 
+# @description 권한 모드(IS_USER_MODE)에 따른 tail-log 유틸리티 표준 bin 경로 반환
+# @param $1 IS_USER_MODE (1: 일반 사용자 모드 -> ~/.local/bin, 0: 시스템 모드 -> /usr/local/bin)
+# @param $2 USER_HOME (일반 사용자 홈 디렉토리)
+# @return 표준 bin 디렉토리 경로 (stdout 출력)
+get_tail_bin_dir() {
+    local is_user_mode="${1:-1}"
+    local user_home="${2:-$HOME}"
+    if [ "$is_user_mode" -eq 1 ]; then
+        echo "$user_home/.local/bin"
+    else
+        echo "/usr/local/bin"
+    fi
+}
+
+# @description 권한 모드(IS_USER_MODE)에 따른 표준 PID 파일 경로 반환 (Legacy 모드용)
+# @param $1 IS_USER_MODE (1: 일반 사용자 모드, 0: 시스템 모드)
+# @param $2 APP_NAME
+# @param $3 DEST_DIR (폴백용 설치 경로)
+# @return 표준 PID 파일 경로 (stdout 출력)
+get_pid_file_path() {
+    local is_user_mode="${1:-1}"
+    local app_name="$2"
+    local dest_dir="$3"
+    if [ "$is_user_mode" -eq 0 ]; then
+        echo "/run/${app_name}/${app_name}.pid"
+    else
+        if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -w "$XDG_RUNTIME_DIR" ]; then
+            echo "$XDG_RUNTIME_DIR/${app_name}/${app_name}.pid"
+        elif [ -d "/run/user/$(id -u)" ] && [ -w "/run/user/$(id -u)" ]; then
+            echo "/run/user/$(id -u)/${app_name}/${app_name}.pid"
+        else
+            echo "${dest_dir}/run/${app_name}.pid"
+        fi
+    fi
+}
+
 # --- [Wait API] ---
 
 # @description 특정 조건이 만족될 때까지 대기 (Polling)

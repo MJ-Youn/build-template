@@ -287,7 +287,12 @@ restore_system_configs() {
         esac
     fi
 
-    # 2. Cron 복원
+    # 2. Logrotate / Cron 복원
+    if [ -f "$SYS_DIR/logrotate.conf" ] && [ -d "/etc/logrotate.d" ]; then
+        cp -f "$SYS_DIR/logrotate.conf" "/etc/logrotate.d/$APP_NAME"
+        chmod 644 "/etc/logrotate.d/$APP_NAME"
+        log_success "로그 로테이션 설정 복원 완료: /etc/logrotate.d/$APP_NAME"
+    fi
     if [ -f "$SYS_DIR/cron.entry" ] && [ -f "$SYS_DIR/cron.type" ]; then
         local CRON_TYPE
         CRON_TYPE=$(cat "$SYS_DIR/cron.type")
@@ -308,11 +313,16 @@ restore_system_configs() {
 
     # 3. tail-log 유틸리티 복원
     if [ -f "$SYS_DIR/tail-log.sh" ]; then
-        local TAIL_TARGET="$USER_HOME/bin/tail-log-${APP_NAME}.sh"
+        local TAIL_TARGET
+        TAIL_TARGET="$(get_tail_bin_dir "${IS_USER_MODE:-1}" "$USER_HOME")/tail-log-${APP_NAME}.sh"
         mkdir -p "$(dirname "$TAIL_TARGET")"
         cp -f "$SYS_DIR/tail-log.sh" "$TAIL_TARGET"
-        chmod +x "$TAIL_TARGET"
-        [ "$IS_USER_MODE" -eq 0 ] && chown "$REAL_USER:$SERVICE_GROUP" "$TAIL_TARGET" 2>/dev/null || true
+        if [ "${IS_USER_MODE:-1}" -eq 0 ]; then
+            chown root:root "$TAIL_TARGET" 2>/dev/null || true
+            chmod 755 "$TAIL_TARGET"
+        else
+            chmod +x "$TAIL_TARGET"
+        fi
         log_success "로그 확인 스크립트 복원 완료: $TAIL_TARGET"
     fi
 }
