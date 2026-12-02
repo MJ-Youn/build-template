@@ -40,7 +40,7 @@ import java.util.Set;
 public class DistributionPlugin implements Plugin<Project> {
 
     /** 플러그인의 현재 릴리즈 버전 문자열입니다. */
-    public static final String CURRENT_VERSION = "3.6.1";
+    public static final String CURRENT_VERSION = "3.6.2";
     private static final String DEFAULT_ENV = "dev";
     private static final List<String> ENVIRONMENTS = List.of("dev", "prod", "local", "test", "stage");
 
@@ -349,25 +349,14 @@ public class DistributionPlugin implements Plugin<Project> {
     private void printGuide(Project project) {
         String msg = """
                 ================================================================================
-                🚀 [Distribution Plugin 3.6.1] 빌드 및 배포 가이드
+                🚀 [Distribution Plugin 3.6.2] 빌드 및 배포 가이드
                 ================================================================================
 
-                [📦 JAR 모드 명령어 (Executable JAR 배포)]
-                  ./gradlew packageJar -Penv=dev     : JAR 기반 배포 패키지(Zip) 생성
-                  ./gradlew packageJar -Penv=prod    : JAR 기반 운영 패키지(Zip) 생성
-                  ./gradlew deployJar -Penv=prod     : JAR 기반 원스탑 배포 (기본: 일반 사용자 모드, sudo 불필요)
-                  ./gradlew deployJar -Penv=prod -Psudo : JAR 기반 시스템 모드 원스탑 배포 (sudo 필요, /opt 배포)
-
-                [🐱 Tomcat 모드 명령어 (Standalone Apache Tomcat 배포)]
-                  ./gradlew packageTomcat -Penv=dev  : Tomcat 배포 패키지(Zip) 생성 (webapps/ROOT 포함)
-                  ./gradlew packageTomcat -Penv=prod : Tomcat 운영 패키지(Zip) 생성
-                  ./gradlew deployTomcat -Penv=prod  : Tomcat 원스탑 배포 (기본: 일반 사용자 모드, sudo 불필요)
-                  ./gradlew deployTomcat -Penv=prod -Psudo : Tomcat 시스템 모드 원스탑 배포 (sudo 필요)
-
-                [⚡ 기본 명령어 (DSL packageType 설정 기반)]
-                  ./gradlew package -Penv=dev        : 기본 설정(packageType) 기반 패키징
-                  ./gradlew deployService -Penv=dev  : 기본 설정 기반 원스탑 배포 (기본: 일반 사용자 모드)
-                  ./gradlew deployService -Penv=dev -Psudo : 시스템 모드 기반 원스탑 배포 (sudo 필요)
+                [⚡ 기본 패키징 및 배포 명령어 (packageType 설정 / -Ptype 옵션 자동 분기)]
+                  ./gradlew package -Penv=dev                : 배포 패키지(Zip) 생성
+                  ./gradlew package -Penv=prod -Ptype=tomcat : 배포 유형 오버라이드 패키징 (jar | tomcat)
+                  ./gradlew deployService -Penv=dev          : 원스탑 배포 (기본: 일반 사용자 모드, sudo 불필요)
+                  ./gradlew deployService -Penv=prod -Psudo  : 시스템 모드 원스탑 배포 (sudo 필요, /opt 배포)
 
                 [🐳 Docker 배포 명령어 (Strategy 1 & 2)]
                   ./gradlew packageDocker -Penv=prod            : Docker 이미지 빌드 후 .tar 추출 + Zip 패키징 (Strategy 1: 오프라인/폐쇄망용)
@@ -482,7 +471,7 @@ public class DistributionPlugin implements Plugin<Project> {
 
         zipTask.doFirst(task -> {
             project.getLogger().lifecycle("================================================================");
-            project.getLogger().lifecycle("🚀 [Distribution 3.6.1] 배포 패키지 생성 시작");
+            project.getLogger().lifecycle("🚀 [Distribution 3.6.2] 배포 패키지 생성 시작");
             project.getLogger().lifecycle("   - 대상 프로젝트    : {}", project.getName());
             project.getLogger().lifecycle("   - 배포 유형       : {} ({})", packageType.toUpperCase(),
                     isTomcat ? "Standalone Tomcat" : "Executable JAR");
@@ -741,7 +730,7 @@ public class DistributionPlugin implements Plugin<Project> {
             File archive = zipTask.getArchiveFile().get().getAsFile();
             long sizeInMb = archive.length() / (1024 * 1024);
             project.getLogger().lifecycle("================================================================");
-            project.getLogger().lifecycle("✅ [Distribution 3.6.1] 배포 패키지 생성 완료!");
+            project.getLogger().lifecycle("✅ [Distribution 3.6.2] 배포 패키지 생성 완료!");
             project.getLogger().lifecycle("   - 산출물 경로: {}", archive.getAbsolutePath());
             project.getLogger().lifecycle("   - 파일 크기  : {} MB ({} bytes)", sizeInMb, archive.length());
             project.getLogger().lifecycle("================================================================");
@@ -1513,7 +1502,7 @@ public class DistributionPlugin implements Plugin<Project> {
     private void printDockerComparisonGuide(Project project) {
         String guide = """
                 ================================================================================
-                🐳 [Distribution 3.6.1] JAR vs Tomcat Dockerfile 아키텍처 비교 가이드
+                🐳 [Distribution 3.6.2] JAR vs Tomcat Dockerfile 아키텍처 비교 가이드
                 ================================================================================
 
                 ┌─────────────────┬──────────────────────────────────┬──────────────────────────────────┐
@@ -1596,7 +1585,7 @@ public class DistributionPlugin implements Plugin<Project> {
 
         long sizeMb = outputZip.length() / (1024 * 1024);
         project.getLogger().lifecycle("================================================================");
-        project.getLogger().lifecycle("✅ [Distribution 3.6.1] packageDocker 생성 완료 (Strategy 1 - 오프라인 패키지)");
+        project.getLogger().lifecycle("✅ [Distribution 3.6.2] packageDocker 생성 완료 (Strategy 1 - 오프라인 패키지)");
         project.getLogger().lifecycle("   - 산출물 경로: {}", outputZip.getAbsolutePath());
         project.getLogger().lifecycle("   - 파일 크기  : {} MB ({} bytes)", sizeMb, outputZip.length());
         project.getLogger().lifecycle("   - 배포 방법  : 서버에 zip 전송 -> unzip -> sudo ./deploy/install_service.sh");

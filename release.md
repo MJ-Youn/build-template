@@ -2,6 +2,21 @@
 
 `io.github.mj-youn.distribution` (Gradle) & `distribution-maven-plugin` (Maven) 빌드/배포 플러그인의 버전별 릴리즈 노트입니다. ✨
 
+## 🎯 [3.6.2] - 2026-12-02
+
+> 🛠️ **Patch Release** — `distHelp`/`help` 배포 가이드에서 중복된 `packageJar`/`packageTomcat` 안내를 `package`/`deployService` 중심으로 단순화하고, 구 경로(`~/bin`) 로그 스크립트 마이그레이션 시 `hash -r` 캐시 초기화 안내를 추가했습니다.
+
+### ✨ 주요 개선 사항 (Improvements)
+
+#### 1. 📖 빌드 및 배포 가이드 단순화 (`DistributionPlugin.java`, `HelpMojo.java`)
+- `packageType` 설정 및 `-Ptype`/`-Dtype` 옵션으로 자동 분기되는 `package` / `deployService` (`mvn clean package` / `mvn distribution:deploy`) 명령어 중심으로 가이드를 통합해 가독성을 개선했습니다.
+- 기존 `packageJar`, `packageTomcat`, `deployJar`, `deployTomcat` 태스크는 하위 호환성을 위해 유지됩니다.
+
+#### 2. 🔄 `tail-log-*.sh` 마이그레이션 시 쉘 캐시 안내 추가 (`install_service.sh`)
+- 구 경로(`~/bin/tail-log-<appName>.sh`) 정리 후 새 표준 경로(`~/.local/bin` 또는 `/usr/local/bin`)로 이동될 때, 현재 터미널의 `bash` 경로 캐시로 인해 구 경로를 참조하지 않도록 `hash -r` 실행 안내 문구를 추가했습니다.
+
+---
+
 ## 🎯 [3.6.1] - 2026-12-02
 
 > 🛠️ **Patch Release** — Linux 표준(**FHS 3.0**, **XDG Base Directory**, **systemd `file-hierarchy(7)`**)에 맞춰 `--user` 및 `--sudo` 배포 모드의 유틸리티 스크립트(`tail-log`), 기본 설치·로그·PID 경로 및 로그 로테이션(`/etc/logrotate.d`) 방식을 전면 표준화했습니다.

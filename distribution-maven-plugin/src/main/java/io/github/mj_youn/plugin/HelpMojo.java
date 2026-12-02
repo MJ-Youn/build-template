@@ -27,22 +27,14 @@ public class HelpMojo extends AbstractMojo {
   public void execute() throws MojoExecutionException {
     String msg = """
         ================================================================================
-        🚀 [Distribution Maven Plugin 3.6.1] 빌드 및 배포 가이드
+        🚀 [Distribution Maven Plugin 3.6.2] 빌드 및 배포 가이드
         ================================================================================
 
-        [📦 JAR 모드 명령어 (Executable JAR 배포)]
-          mvn distribution:packageJar -Denv=dev    : JAR 기반 배포 패키지(Zip) 생성
-          mvn distribution:packageJar -Denv=prod   : JAR 기반 운영 패키지(Zip) 생성
-          mvn distribution:deploy -Denv=prod       : JAR 원스탑 배포 (빌드 + 설치)
-
-        [🐱 Tomcat 모드 명령어 (Standalone Apache Tomcat 배포)]
-          mvn distribution:packageTomcat -Denv=dev : Tomcat 배포 패키지(Zip) 생성 (webapps/ROOT 포함)
-          mvn distribution:packageTomcat -Denv=prod: Tomcat 운영 패키지(Zip) 생성
-          mvn distribution:deploy -DpackageType=tomcat -Denv=prod : Tomcat 원스탑 배포
-
-        [⚡ 기본 명령어 (DSL/pom.xml packageType 설정 기반)]
-          mvn clean package -Denv=dev             : 기본 설정(packageType) 기반 패키지 생성
-          mvn distribution:deploy -Denv=dev       : 기본 설정 기반 원스탑 배포
+        [⚡ 기본 패키징 및 배포 명령어 (packageType 설정 / -Dtype 옵션 자동 분기)]
+          mvn clean package -Denv=dev                : 배포 패키지(Zip) 생성
+          mvn clean package -Denv=prod -Dtype=tomcat : 배포 유형 오버라이드 패키징 (jar | tomcat)
+          mvn distribution:deploy -Denv=dev          : 원스탑 배포 (기본: 일반 사용자 모드, sudo 불필요)
+          mvn distribution:deploy -Denv=prod -Dsudo  : 시스템 모드 원스탑 배포 (sudo 필요, /opt 배포)
 
         [🐳 Docker 배포 명령어 (Strategy 1 & 2)]
           mvn distribution:packageDocker -Denv=prod             : Docker 이미지 빌드 후 .tar 추출 + Zip 패키징 (Strategy 1: 오프라인용)
