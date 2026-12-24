@@ -111,8 +111,26 @@ case "\$1" in
         fi
         exit 0
         ;;
+    save)
+        # -o <output_path> 처리
+        shift
+        while [ \$# -gt 0 ]; do
+            if [ "\$1" = "-o" ] && [ -n "\$2" ]; then
+                echo "mock-docker-tar" > "\$2"
+                break
+            fi
+            shift
+        done
+        exit 0
+        ;;
     image)
         if [ "\$2" = "inspect" ]; then
+            if [ "\$3" = "--format={{.Id}}" ]; then
+                echo "sha256:old_image_id_1234"
+            fi
+            exit 0
+        elif [ "\$2" = "load" ]; then
+            echo "Loaded image: mydockerapp:1.0.0"
             exit 0
         fi
         ;;
@@ -259,15 +277,46 @@ assert_file_exists "$DOCKER_APP/docker-compose.yml" "Docker 1차 설치 완료"
 echo "app: v2" > "$PKG_D1/config/app.txt"
 bash "$PKG_D1/deploy/install_service.sh" --user --mode=docker >/dev/null 2>&1
 DOCKER_CALLS=$(cat "$DOCKER_LOG")
-assert_contains "$DOCKER_CALLS" "tag sha256:old_image_id_1234 mydockerapp:rollback-" "재배포 시 이전 Docker 이미지 태그 백업 호출"
+assert_contains "$DOCKER_CALLS" "save -o " "재배포 시 이전 Docker 이미지 tar 아카이브 내보내기 호출"
+DOCKER_LATEST_REV=$(basename "$(readlink "$DOCKER_APP/.rollback/latest")")
+assert_file_exists "$DOCKER_APP/.rollback/$DOCKER_LATEST_REV/docker_image.tar" "스냅샷 폴더 내 docker_image.tar 생성 확인"
 
 # Docker 롤백 실행
 : > "$DOCKER_LOG"
 bash "$DOCKER_APP/bin/rollback_service.sh" --yes >/dev/null 2>&1
 ROLLBACK_DOCKER_CALLS=$(cat "$DOCKER_LOG")
-assert_contains "$ROLLBACK_DOCKER_CALLS" "tag mydockerapp:rollback-" "롤백 시 백업 이미지 태그를 원래 태그로 복원"
+assert_contains "$ROLLBACK_DOCKER_CALLS" "image load -i " "롤백 시 docker image load -i 호출"
 RESTORED_TXT=$(cat "$DOCKER_APP/config/app.txt")
 assert_equals "app: v1" "$RESTORED_TXT" "Docker 롤백 후 config/app.txt 복원"
+
+# ------------------------------------------------------------------------------
+# 6. 롤백 이력 삭제(--delete, --clear) 검증
+# ------------------------------------------------------------------------------
+echo "▶ Test 6: 특정 롤백 스냅샷 삭제(--delete) 및 전체 삭제(--clear) 검증"
+export MAX_ROLLBACK_COUNT=3
+bash "$PKG_V2/deploy/install_service.sh" --user --mode=legacy --type=jar >/dev/null 2>&1
+sleep 1
+bash "$PKG_V2/deploy/install_service.sh" --user --mode=legacy --type=jar >/dev/null 2>&1
+sleep 1
+bash "$PKG_V2/deploy/install_service.sh" --user --mode=legacy --type=jar >/dev/null 2>&1
+
+REVS_BEFORE=()
+while IFS= read -r r; do
+    [ -n "$r" ] && REVS_BEFORE+=("$r")
+done < <(find "$DEST_APP/.rollback" -maxdepth 1 -mindepth 1 -type d -name "rev_*" -exec basename {} \; | sort)
+assert_equals "3" "${#REVS_BEFORE[@]}" "삭제 테스트 전 스냅샷 3개 존재 확인"
+
+# 최신 스냅샷 1개 특정 삭제
+LATEST_BEFORE=$(basename "$(readlink "$DEST_APP/.rollback/latest")")
+bash "$DEST_APP/bin/rollback_service.sh" --delete="$LATEST_BEFORE" --yes >/dev/null 2>&1
+assert_file_not_exists "$DEST_APP/.rollback/$LATEST_BEFORE" "--delete로 특정 스냅샷 삭제 확인"
+SNAP_AFTER_DEL=$(find "$DEST_APP/.rollback" -maxdepth 1 -mindepth 1 -type d -name "rev_*" | wc -l | tr -d ' ')
+assert_equals "2" "$SNAP_AFTER_DEL" "특정 삭제 후 남은 스냅샷 2개 확인"
+assert_file_exists "$DEST_APP/.rollback/latest" "특정 삭제 후 latest 심볼릭 링크 자동 갱신 확인"
+
+# 전체 스냅샷 이력 일괄 삭제
+bash "$DEST_APP/bin/rollback_service.sh" --clear --yes >/dev/null 2>&1
+assert_file_not_exists "$DEST_APP/.rollback" "--clear로 .rollback 폴더 및 이력 전체 삭제 확인"
 
 # ------------------------------------------------------------------------------
 # 5. System Mode(IS_USER_MODE=0) 스냅샷 비-root 실행 차단 테스트
