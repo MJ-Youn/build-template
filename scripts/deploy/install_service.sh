@@ -46,8 +46,9 @@ DEPLOY_MODE=""
 TARGET_CATALINA_HOME="${CATALINA_HOME:-}"
 SYSTEMD_EXTRA_ENV=""
 POSITIONAL_INSTALL_DIR=""
+AUTO_YES=0
 
-# CLI 인자 분석 (--sudo, --root, --user, --type=..., --mode=..., --tomcat-home=..., --rollback, --help)
+# CLI 인자 분석 (--sudo, --root, --user, --type=..., --mode=..., --tomcat-home=..., --rollback, --no-tui, --yes, --help)
 for arg in "$@"; do
     case "$arg" in
         --help|-h)
@@ -58,8 +59,17 @@ for arg in "$@"; do
             echo "  --type=<jar|tomcat>        런타임 엔진 지정 (jar 또는 tomcat)"
             echo "  --tomcat-home=<경로>       호스트 Apache Tomcat 설치 경로(CATALINA_HOME) 지정"
             echo "  --rollback                 이전 배포 스냅샷으로 롤백 (rollback_service.sh 실행)"
+            echo "  --no-tui                   TUI 화면을 끄고 기존 텍스트 프롬프트 모드로 실행"
+            echo "  --yes, -y                  최종 확인 요약 화면을 건너뛰고 즉시 실행"
             echo "  --help, -h                 도움말 출력"
             exit 0
+            ;;
+        --no-tui)
+            NO_TUI=1
+            export NO_TUI
+            ;;
+        --yes|-y)
+            AUTO_YES=1
             ;;
         --rollback)
             ROLLBACK_SCRIPT="$SCRIPT_DIR/rollback_service.sh"
@@ -410,33 +420,22 @@ select_runtime_engine() {
         return 0
     fi
 
-    # 3. 자동 감지가 불가능한 경우 사용자 대화형 선택
-    log_step "애플리케이션 런타임 엔진 선택"
-    echo ""
-    echo -e "   ${BOLD}애플리케이션 런타임 엔진을 선택하세요:${NC}"
-    echo -e "   ${CYAN}1) Spring Boot Executable JAR${NC}  - 내장 톰캣 구동"
-    echo -e "   ${CYAN}2) Standalone Apache Tomcat${NC}    - 외장 톰캣 엔진 구동"
-    echo ""
-
-    while true; do
-        read -p "   선택 [1/2] (기본값: 1): " ENGINE_INPUT
-        ENGINE_INPUT="${ENGINE_INPUT:-1}"
-        case "$ENGINE_INPUT" in
-            1)
-                RUNTIME_ENGINE="jar"
-                log_info "Spring Boot Executable JAR 방식이 선택되었습니다."
-                break
-                ;;
-            2)
-                RUNTIME_ENGINE="tomcat"
-                log_info "Standalone Apache Tomcat 방식이 선택되었습니다."
-                break
-                ;;
-            *)
-                log_warning "잘못된 입력입니다. 1 또는 2를 입력해주세요."
-                ;;
-        esac
-    done
+    # 3. 자동 감지가 불가능한 경우 사용자 선택 (TUI 또는 Plain 폴백)
+    tui_section "애플리케이션 런타임 엔진 선택"
+    local ENGINE_CHOICE=""
+    if tui_select ENGINE_CHOICE "애플리케이션 런타임 엔진을 선택하세요" 0 \
+        "jar|Spring Boot Executable JAR|내장 톰캣으로 직접 구동" \
+        "tomcat|Standalone Apache Tomcat|호스트 외장 톰캣 엔진 구동"; then
+        RUNTIME_ENGINE="$ENGINE_CHOICE"
+        log_info "선택된 런타임 엔진: $RUNTIME_ENGINE"
+    else
+        local rc=$?
+        if [ "$rc" -eq 130 ]; then
+            log_info "설치가 취소되었습니다."
+            exit 0
+        fi
+        RUNTIME_ENGINE="jar"
+    fi
 }
 
 # @description 배포 방식 선택 (legacy / docker)
@@ -477,32 +476,21 @@ select_deploy_mode() {
         return 0
     fi
 
-    log_step "배포 방식 선택"
-    echo ""
-    echo -e "   ${BOLD}배포 방식을 선택하세요:${NC}"
-    echo -e "   ${CYAN}1) Legacy${NC}  - Java(Jar) 직접 실행 방식"
-    echo -e "   ${CYAN}2) Docker${NC}  - 배포 파일로 Docker 이미지 빌드 후 실행"
-    echo ""
-
-    while true; do
-        read -p "   선택 [1/2] (기본값: 2): " MODE_INPUT
-        MODE_INPUT="${MODE_INPUT:-2}"
-        case "$MODE_INPUT" in
-            1)
-                DEPLOY_MODE="legacy"
-                log_info "Legacy 배포 방식이 선택되었습니다."
-                break
-                ;;
-            2)
-                DEPLOY_MODE="docker"
-                log_info "Docker 배포 방식이 선택되었습니다."
-                break
-                ;;
-            *)
-                log_warning "잘못된 입력입니다. 1 또는 2를 입력해주세요."
-                ;;
-        esac
-    done
+    tui_section "배포 방식 선택"
+    local MODE_CHOICE=""
+    if tui_select MODE_CHOICE "배포 방식을 선택하세요" 1 \
+        "legacy|Legacy|Java(Jar/Tomcat) 호스트 직접 실행 방식" \
+        "docker|Docker|배포 파일로 Docker 이미지 빌드/로드 후 실행"; then
+        DEPLOY_MODE="$MODE_CHOICE"
+        log_info "선택된 배포 방식: $DEPLOY_MODE"
+    else
+        local rc=$?
+        if [ "$rc" -eq 130 ]; then
+            log_info "설치가 취소되었습니다."
+            exit 0
+        fi
+        DEPLOY_MODE="docker"
+    fi
 }
 
 # @description 기존 설치 감지 및 동일 위치 자동 배포
@@ -725,23 +713,42 @@ create_rollback_snapshot() {
         fi
     fi
 
-    # 3. Docker 이미지 태그 백업 (Docker 모드인 경우)
-    local ROLLBACK_DOCKER_TAG=""
+    # 3. Docker 이미지 아카이브 백업 (Docker 모드인 경우 - docker images 목록에 임시 태그를 남기지 않음)
+    local ROLLBACK_DOCKER_ARCHIVE=""
+    local ROLLBACK_DOCKER_IMAGE_ID=""
     if [ "$PREV_DEPLOY_MODE" = "docker" ] && command -v docker >/dev/null 2>&1; then
         local SRC_IMAGE="${PREV_DOCKER_IMAGE:-${APP_NAME}:latest}"
-        local TARGET_TAG="${APP_NAME}:rollback-${REV_ID}"
+        local ARCHIVE_NAME="docker_image.tar"
+        local ARCHIVE_PATH="$SNAP_DIR/$ARCHIVE_NAME"
         local CONTAINER_IMG_ID=""
+        local SRC_IMG_ID=""
         CONTAINER_IMG_ID=$(docker inspect --format='{{.Image}}' "$APP_NAME" 2>/dev/null || true)
+        SRC_IMG_ID=$(docker image inspect --format='{{.Id}}' "$SRC_IMAGE" 2>/dev/null || true)
 
         if [ -n "$CONTAINER_IMG_ID" ] && docker image inspect "$CONTAINER_IMG_ID" >/dev/null 2>&1; then
-            if docker tag "$CONTAINER_IMG_ID" "$TARGET_TAG" 2>/dev/null; then
-                ROLLBACK_DOCKER_TAG="$TARGET_TAG"
-                log_info "이전 Docker 이미지 태그 보존: $TARGET_TAG"
+            local SAVE_TARGET="$CONTAINER_IMG_ID"
+            # 실행 중인 컨테이너 이미지와 태그 이미지 ID가 같으면 태그명으로 저장 (load 시 태그 자동 복원)
+            if [ -n "$SRC_IMG_ID" ] && [ "$CONTAINER_IMG_ID" = "$SRC_IMG_ID" ]; then
+                SAVE_TARGET="$SRC_IMAGE"
             fi
-        elif docker image inspect "$SRC_IMAGE" >/dev/null 2>&1; then
-            if docker tag "$SRC_IMAGE" "$TARGET_TAG" 2>/dev/null; then
-                ROLLBACK_DOCKER_TAG="$TARGET_TAG"
-                log_info "이전 Docker 이미지 태그 보존: $TARGET_TAG"
+            log_info "이전 Docker 이미지 아카이브 내보내기 중 ($ARCHIVE_NAME)..."
+            if docker save -o "$ARCHIVE_PATH" "$SAVE_TARGET" 2>/dev/null; then
+                ROLLBACK_DOCKER_ARCHIVE="$ARCHIVE_NAME"
+                ROLLBACK_DOCKER_IMAGE_ID="$CONTAINER_IMG_ID"
+                log_info "이전 Docker 이미지 아카이브 보존 완료: $ARCHIVE_PATH"
+            else
+                rm -f "$ARCHIVE_PATH" 2>/dev/null || true
+                log_warning "이전 Docker 이미지 아카이브 생성에 실패했습니다."
+            fi
+        elif [ -n "$SRC_IMG_ID" ]; then
+            log_info "이전 Docker 이미지 아카이브 내보내기 중 ($ARCHIVE_NAME)..."
+            if docker save -o "$ARCHIVE_PATH" "$SRC_IMAGE" 2>/dev/null; then
+                ROLLBACK_DOCKER_ARCHIVE="$ARCHIVE_NAME"
+                ROLLBACK_DOCKER_IMAGE_ID="$SRC_IMG_ID"
+                log_info "이전 Docker 이미지 아카이브 보존 완료: $ARCHIVE_PATH"
+            else
+                rm -f "$ARCHIVE_PATH" 2>/dev/null || true
+                log_warning "이전 Docker 이미지 아카이브 생성에 실패했습니다."
             fi
         fi
     fi
@@ -769,7 +776,8 @@ INIT_SYSTEM="$PREV_INIT_SYSTEM"
 CATALINA_HOME="$PREV_CATALINA_HOME"
 CATALINA_BASE="$PREV_CATALINA_BASE"
 DOCKER_IMAGE="$PREV_DOCKER_IMAGE"
-ROLLBACK_DOCKER_TAG="$ROLLBACK_DOCKER_TAG"
+ROLLBACK_DOCKER_ARCHIVE="$ROLLBACK_DOCKER_ARCHIVE"
+ROLLBACK_DOCKER_IMAGE_ID="$ROLLBACK_DOCKER_IMAGE_ID"
 EOF
 
     chown -R "$REAL_USER:$SERVICE_GROUP" "$ROLLBACK_BASE" 2>/dev/null || true
@@ -811,27 +819,348 @@ prune_rollback_snapshots() {
     fi
 }
 
-# @description 서비스 설치 메인 함수
-install_service() {
-    log_header "서비스 설치 시작 ($APP_NAME)"
+# @description TUI 입력 검증 콜백: 설치 경로 비어있지 않음 확인
+tui_validate_non_empty() {
+    local val="$1"
+    if [ -z "$val" ]; then
+        echo "경로를 입력해주세요."
+        return 1
+    fi
+    return 0
+}
 
-    # 0. 배포 모드 안내
-    if [ "$IS_USER_MODE" -eq 1 ]; then
-        echo -e "   👤 ${BOLD}배포 모드 : ${CYAN}일반 사용자 모드 (Non-root / User Mode)${NC}"
-    else
-        echo -e "   🛡️ ${BOLD}배포 모드 : ${CYAN}시스템 모드 (Root / System Mode)${NC}"
+# @description TUI 입력 검증 콜백: Tomcat 설치 경로(CATALINA_HOME) 확인
+tui_validate_tomcat_home() {
+    local val="$1"
+    if [ -f "$val/bin/catalina.sh" ]; then
+        echo "유효한 Tomcat 경로 확인됨"
+        return 0
+    fi
+    echo "해당 경로에서 bin/catalina.sh 를 찾을 수 없습니다: $val"
+    return 1
+}
+
+# @description 기존 설치 감지 시 TUI 허브 메뉴 (업데이트 / 신규 / 롤백 / 삭제)
+prompt_existing_service_action() {
+    if [ "$EXISTING_SERVICE_FOUND" -ne 1 ] || ! tui_is_enabled || [ "${AUTO_YES:-0}" -eq 1 ]; then
+        return 0
     fi
 
-    # 1. 기존 설치 감지 및 덮어쓰기/삭제 분기 확인
-    check_and_handle_existing_service
+    local snap_count=0
+    if [ -d "$PREVIOUS_INSTALL_LOC/.rollback" ]; then
+        snap_count=$(find "$PREVIOUS_INSTALL_LOC/.rollback" -maxdepth 1 -mindepth 1 -type d -name "rev_*" 2>/dev/null | wc -l | tr -d ' ')
+    fi
 
-    # 2. 배포 방식 선택
-    select_deploy_mode
+    local action=""
+    if ! tui_select action "수행할 작업을 선택하세요" 0 \
+        "update|기존 위치에 업데이트 배포|${PREVIOUS_INSTALL_LOC} (자동 롤백 스냅샷 생성)" \
+        "new|신규 경로에 새로 설치|배포 방식/경로를 처음부터 설정" \
+        "rollback|이전 버전으로 롤백|보관된 스냅샷: ${snap_count}개" \
+        "uninstall|서비스 제거 (Uninstall)|등록된 서비스 및 파일 삭제"; then
+        log_info "작업이 취소되었습니다."
+        exit 0
+    fi
 
-    # 3. 런타임 엔진 선택 (JAR vs Tomcat)
-    select_runtime_engine
+    case "$action" in
+        update)
+            OVERWRITE_EXISTING="Y"
+            DEST_DIR="$PREVIOUS_INSTALL_LOC"
+            LOG_PATH="$PREVIOUS_LOG_PATH"
+            [ -z "$LOG_PATH" ] && LOG_PATH="$DEFAULT_LOG_BASE"
+            ;;
+        new)
+            OVERWRITE_EXISTING=""
+            DEST_DIR=""
+            LOG_PATH=""
+            DEPLOY_MODE=""
+            RUNTIME_ENGINE=""
+            ;;
+        rollback)
+            local ROLLBACK_SCRIPT="$SCRIPT_DIR/rollback_service.sh"
+            [ ! -f "$ROLLBACK_SCRIPT" ] && ROLLBACK_SCRIPT="$PKG_ROOT/deploy/rollback_service.sh"
+            [ ! -f "$ROLLBACK_SCRIPT" ] && ROLLBACK_SCRIPT="$PREVIOUS_INSTALL_LOC/bin/rollback_service.sh"
+            if [ -f "$ROLLBACK_SCRIPT" ]; then
+                exec bash "$ROLLBACK_SCRIPT"
+            else
+                log_error "rollback_service.sh 스크립트를 찾을 수 없습니다."
+                exit 1
+            fi
+            ;;
+        uninstall)
+            local UNINSTALL_SCRIPT="$SCRIPT_DIR/uninstall_service.sh"
+            [ ! -f "$UNINSTALL_SCRIPT" ] && UNINSTALL_SCRIPT="$PKG_ROOT/deploy/uninstall_service.sh"
+            [ ! -f "$UNINSTALL_SCRIPT" ] && UNINSTALL_SCRIPT="$PREVIOUS_INSTALL_LOC/bin/uninstall_service.sh"
+            if [ -f "$UNINSTALL_SCRIPT" ]; then
+                exec bash "$UNINSTALL_SCRIPT"
+            else
+                log_error "uninstall_service.sh 스크립트를 찾을 수 없습니다."
+                exit 1
+            fi
+            ;;
+    esac
+}
 
-    # 4. 일반 사용자 모드 사전 유효성 검증
+# @description 배포 실행 전 최종 설정 요약 및 확인 카드 출력 (TUI 활성 시)
+confirm_install_plan() {
+    if [ "${WIZARD_COMPLETED:-0}" -eq 1 ]; then
+        return 0
+    fi
+    if ! tui_is_enabled || [ "${AUTO_YES:-0}" -eq 1 ]; then
+        return 0
+    fi
+
+    local mode_label="System Mode (root)"
+    [ "$IS_USER_MODE" -eq 1 ] && mode_label="User Mode (Non-root, ${REAL_USER})"
+
+    local engine_label="${RUNTIME_ENGINE:-jar}"
+    [ "$DEPLOY_MODE" = "docker" ] && engine_label="Container"
+
+    local install_kind="신규 설치"
+    [ "$OVERWRITE_EXISTING" = "Y" ] && install_kind="업데이트 배포 (롤백 스냅샷 자동 생성)"
+
+    tui_summary_box "📋 배포 설정 최종 확인" \
+        "앱 이름|${APP_NAME}" \
+        "작업 유형|${install_kind}" \
+        "권한 모드|${mode_label}" \
+        "배포 방식|${DEPLOY_MODE} (${engine_label})" \
+        "설치 위치|${DEST_DIR:-$DEFAULT_INSTALL_DIR}" \
+        "로그 경로|${LOG_PATH:-$DEFAULT_LOG_BASE}"
+
+    local decision=""
+    if ! tui_select decision "이 설정으로 배포를 진행할까요?" 0 \
+        "run|이 설정으로 배포 시작|즉시 설치 및 서비스 등록 진행" \
+        "cancel|취소|변경 사항 없이 종료"; then
+        log_info "배포가 취소되었습니다."
+        exit 0
+    fi
+
+    if [ "$decision" != "run" ]; then
+        log_info "배포가 취소되었습니다."
+        exit 0
+    fi
+}
+
+# @description 풀스크린 TUI 마법사 (한 화면 전환 + ESC/마우스 이전 단계 복귀)
+run_tui_install_wizard() {
+    local MODE_SUBTITLE="시스템 모드 (Root / System Mode)"
+    [ "$IS_USER_MODE" -eq 1 ] && MODE_SUBTITLE="일반 사용자 모드 (Non-root / User Mode · ${REAL_USER})"
+    local WIZ_TITLE="🚀 Service Deployment Manager  ·  ${APP_NAME}"
+    local STEP_LABELS="방식,엔진,경로,확인"
+
+    tui_screen_enter
+
+    local step=1
+    [ "$EXISTING_SERVICE_FOUND" -eq 1 ] && step=0
+    local rc=0
+    local choice=""
+    local saved_deploy_mode="$DEPLOY_MODE"
+    local saved_runtime="$RUNTIME_ENGINE"
+
+    while true; do
+        case "$step" in
+            0)
+                tui_frame_begin "$WIZ_TITLE" "$MODE_SUBTITLE" 0 ""
+                local snap_count=0
+                if [ -d "$PREVIOUS_INSTALL_LOC/.rollback" ]; then
+                    snap_count=$(find "$PREVIOUS_INSTALL_LOC/.rollback" -maxdepth 1 -mindepth 1 -type d -name "rev_*" 2>/dev/null | wc -l | tr -d ' ')
+                fi
+                choice=""
+                tui_select choice "기존 설치가 감지되었습니다. 수행할 작업을 선택하세요" 0 \
+                    "update|기존 위치에 업데이트 배포|${PREVIOUS_INSTALL_LOC} (자동 롤백 스냅샷 생성)" \
+                    "new|신규 경로에 새로 설치|배포 방식/경로를 처음부터 설정" \
+                    "rollback|이전 버전으로 롤백|보관된 스냅샷: ${snap_count}개" \
+                    "uninstall|서비스 제거 (Uninstall)|등록된 서비스 및 파일 삭제"
+                rc=$?
+                if [ "$rc" -ne 0 ]; then
+                    tui_screen_exit
+                    log_info "작업이 취소되었습니다."
+                    exit 0
+                fi
+                case "$choice" in
+                    update)
+                        OVERWRITE_EXISTING="Y"
+                        DEST_DIR="$PREVIOUS_INSTALL_LOC"
+                        LOG_PATH="$PREVIOUS_LOG_PATH"
+                        [ -z "$LOG_PATH" ] && LOG_PATH="$DEFAULT_LOG_BASE"
+                        # 기존 배포 방식 및 런타임 엔진을 즉시 승계하여 요약 카드에 정확히 표시
+                        select_deploy_mode >/dev/null 2>&1 || true
+                        select_runtime_engine >/dev/null 2>&1 || true
+                        step=4
+                        ;;
+                    new)
+                        OVERWRITE_EXISTING=""
+                        DEST_DIR=""
+                        LOG_PATH=""
+                        DEPLOY_MODE=""
+                        RUNTIME_ENGINE=""
+                        step=1
+                        ;;
+                    rollback)
+                        tui_screen_exit
+                        local ROLLBACK_SCRIPT="$SCRIPT_DIR/rollback_service.sh"
+                        [ ! -f "$ROLLBACK_SCRIPT" ] && ROLLBACK_SCRIPT="$PKG_ROOT/deploy/rollback_service.sh"
+                        [ ! -f "$ROLLBACK_SCRIPT" ] && ROLLBACK_SCRIPT="$PREVIOUS_INSTALL_LOC/bin/rollback_service.sh"
+                        if [ -f "$ROLLBACK_SCRIPT" ]; then
+                            exec bash "$ROLLBACK_SCRIPT"
+                        fi
+                        log_error "rollback_service.sh 스크립트를 찾을 수 없습니다."
+                        exit 1
+                        ;;
+                    uninstall)
+                        tui_screen_exit
+                        local UNINSTALL_SCRIPT="$SCRIPT_DIR/uninstall_service.sh"
+                        [ ! -f "$UNINSTALL_SCRIPT" ] && UNINSTALL_SCRIPT="$PKG_ROOT/deploy/uninstall_service.sh"
+                        [ ! -f "$UNINSTALL_SCRIPT" ] && UNINSTALL_SCRIPT="$PREVIOUS_INSTALL_LOC/bin/uninstall_service.sh"
+                        if [ -f "$UNINSTALL_SCRIPT" ]; then
+                            exec bash "$UNINSTALL_SCRIPT"
+                        fi
+                        log_error "uninstall_service.sh 스크립트를 찾을 수 없습니다."
+                        exit 1
+                        ;;
+                esac
+                ;;
+            1)
+                tui_frame_begin "$WIZ_TITLE" "$MODE_SUBTITLE" 1 "$STEP_LABELS"
+                local def_mode_idx=1
+                [ "${DEPLOY_MODE:-$saved_deploy_mode}" = "legacy" ] && def_mode_idx=0
+                choice=""
+                tui_select choice "배포 방식을 선택하세요" "$def_mode_idx" \
+                    "legacy|Legacy|Java(Jar/Tomcat) 호스트 직접 실행 방식" \
+                    "docker|Docker|배포 파일로 Docker 이미지 빌드/로드 후 실행"
+                rc=$?
+                if [ "$rc" -eq 2 ]; then
+                    if [ "$EXISTING_SERVICE_FOUND" -eq 1 ]; then
+                        step=0
+                        continue
+                    fi
+                    tui_screen_exit
+                    log_info "설치가 취소되었습니다."
+                    exit 0
+                elif [ "$rc" -ne 0 ]; then
+                    tui_screen_exit
+                    log_info "설치가 취소되었습니다."
+                    exit 0
+                fi
+                DEPLOY_MODE="$choice"
+                if [ "$DEPLOY_MODE" = "docker" ]; then
+                    RUNTIME_ENGINE="docker"
+                    step=3
+                else
+                    [ "$RUNTIME_ENGINE" = "docker" ] && RUNTIME_ENGINE=""
+                    step=2
+                fi
+                ;;
+            2)
+                tui_frame_begin "$WIZ_TITLE" "$MODE_SUBTITLE" 2 "$STEP_LABELS"
+                local def_eng_idx=0
+                [ "${RUNTIME_ENGINE:-$saved_runtime}" = "tomcat" ] && def_eng_idx=1
+                choice=""
+                tui_select choice "애플리케이션 런타임 엔진을 선택하세요" "$def_eng_idx" \
+                    "jar|Spring Boot Executable JAR|내장 톰캣으로 직접 구동" \
+                    "tomcat|Standalone Apache Tomcat|호스트 외장 톰캣 엔진 구동"
+                rc=$?
+                if [ "$rc" -eq 2 ]; then
+                    step=1
+                    continue
+                elif [ "$rc" -ne 0 ]; then
+                    tui_screen_exit
+                    log_info "설치가 취소되었습니다."
+                    exit 0
+                fi
+                RUNTIME_ENGINE="$choice"
+                step=3
+                ;;
+            3)
+                tui_frame_begin "$WIZ_TITLE" "$MODE_SUBTITLE" 3 "$STEP_LABELS"
+                echo ""
+                tui_input DEST_DIR "설치할 위치" "${DEST_DIR:-$DEFAULT_INSTALL_DIR}" tui_validate_non_empty
+                echo ""
+                tui_input LOG_PATH "로그 경로" "${LOG_PATH:-$DEFAULT_LOG_BASE}" tui_validate_non_empty
+                if [ "$DEPLOY_MODE" = "legacy" ] && [ "$RUNTIME_ENGINE" = "tomcat" ]; then
+                    echo ""
+                    tui_input TARGET_CATALINA_HOME "Apache Tomcat 경로 (CATALINA_HOME)" "${TARGET_CATALINA_HOME:-/opt/tomcat}" tui_validate_tomcat_home
+                fi
+                step=4
+                ;;
+            4)
+                tui_frame_begin "$WIZ_TITLE" "$MODE_SUBTITLE" 4 "$STEP_LABELS"
+                local mode_label="System Mode (root)"
+                [ "$IS_USER_MODE" -eq 1 ] && mode_label="User Mode (Non-root, ${REAL_USER})"
+                local engine_label="${RUNTIME_ENGINE:-jar}"
+                [ "$DEPLOY_MODE" = "docker" ] && engine_label="Container"
+                local install_kind="신규 설치"
+                [ "$OVERWRITE_EXISTING" = "Y" ] && install_kind="업데이트 배포 (롤백 스냅샷 자동 생성)"
+
+                tui_summary_box "📋 배포 설정 최종 확인" \
+                    "앱 이름|${APP_NAME}" \
+                    "작업 유형|${install_kind}" \
+                    "권한 모드|${mode_label}" \
+                    "배포 방식|${DEPLOY_MODE:-docker} (${engine_label})" \
+                    "설치 위치|${DEST_DIR:-$DEFAULT_INSTALL_DIR}" \
+                    "로그 경로|${LOG_PATH:-$DEFAULT_LOG_BASE}"
+
+                choice=""
+                tui_select choice "이 설정으로 배포를 진행할까요?" 0 \
+                    "run|이 설정으로 배포 시작|즉시 설치 및 서비스 등록 진행" \
+                    "edit|설정 다시 수정하기|이전 단계로 돌아가 경로/방식 수정" \
+                    "cancel|취소|변경 사항 없이 종료"
+                rc=$?
+                if [ "$rc" -eq 2 ]; then
+                    if [ "$OVERWRITE_EXISTING" = "Y" ] && [ "$EXISTING_SERVICE_FOUND" -eq 1 ]; then
+                        step=0
+                    else
+                        step=3
+                    fi
+                    continue
+                elif [ "$rc" -ne 0 ] || [ "$choice" = "cancel" ]; then
+                    tui_screen_exit
+                    log_info "배포가 취소되었습니다."
+                    exit 0
+                elif [ "$choice" = "edit" ]; then
+                    step=1
+                    continue
+                else
+                    tui_screen_exit
+                    WIZARD_COMPLETED=1
+                    tui_summary_box "📋 확정된 배포 설정" \
+                        "앱 이름|${APP_NAME}" \
+                        "작업 유형|${install_kind}" \
+                        "권한 모드|${mode_label}" \
+                        "배포 방식|${DEPLOY_MODE:-docker} (${engine_label})" \
+                        "설치 위치|${DEST_DIR:-$DEFAULT_INSTALL_DIR}" \
+                        "로그 경로|${LOG_PATH:-$DEFAULT_LOG_BASE}"
+                    return 0
+                fi
+                ;;
+        esac
+    done
+}
+
+# @description 서비스 설치 메인 함수
+install_service() {
+    WIZARD_COMPLETED=0
+
+    # 1. 기존 설치 감지 (출력 전 먼저 탐색)
+    if tui_is_enabled && [ "${AUTO_YES:-0}" -ne 1 ]; then
+        check_and_handle_existing_service >/dev/null 2>&1 || true
+        run_tui_install_wizard
+    else
+        local MODE_SUBTITLE="시스템 모드 (Root / System Mode)"
+        [ "$IS_USER_MODE" -eq 1 ] && MODE_SUBTITLE="일반 사용자 모드 (Non-root / User Mode · ${REAL_USER})"
+        tui_header "🚀 Service Deployment Manager  ·  ${APP_NAME}" "$MODE_SUBTITLE"
+        check_and_handle_existing_service
+    fi
+
+    # 2. 배포 방식 선택 (마법사 미실행 시에만)
+    if [ "${WIZARD_COMPLETED:-0}" -ne 1 ]; then
+        select_deploy_mode
+        select_runtime_engine
+    else
+        [ -z "$DEPLOY_MODE" ] && select_deploy_mode
+        [ -z "$RUNTIME_ENGINE" ] && select_runtime_engine
+    fi
+
+    # 3. 일반 사용자 모드 사전 유효성 검증
     validate_user_mode_prerequisites
 
     if [ "$DEPLOY_MODE" = "docker" ]; then
@@ -854,6 +1183,9 @@ install_legacy_mode() {
 
     # 설치 위치 결정 (기존 설치 감지 포함)
     determine_install_dir
+
+    # 최종 설정 요약 및 확인 (TUI 활성 시)
+    confirm_install_plan
 
     # 재배포 시 이전 상태 롤백 스냅샷 저장
     create_rollback_snapshot
@@ -886,6 +1218,7 @@ cleanup_docker_artifacts() {
         "$DEST_DIR/docker-compose.yml"
         "$DEST_DIR/bootstrap.sh"
         "$DEST_DIR/utils.sh"
+        "$DEST_DIR/tui.sh"
         "$DEST_DIR/uninstall_service.sh"
         "$DEST_DIR/.env"
     )
@@ -921,6 +1254,12 @@ check_legacy_prerequisites() {
 
 # @description 로그 경로 입력 프롬프트
 prompt_log_path() {
+    # 마법사에서 이미 입력 완료된 경우 추가 질문 없이 유지
+    if [ "${WIZARD_COMPLETED:-0}" -eq 1 ] && [ -n "$LOG_PATH" ]; then
+        log_info "로그 경로: $LOG_PATH"
+        return 0
+    fi
+
     # 기존 서비스 덮어쓰기(OVERWRITE_EXISTING=Y)이고 이미 LOG_PATH가 설정된 경우 추가 질문 없이 유지
     if [ "$OVERWRITE_EXISTING" = "Y" ] && [ -n "$LOG_PATH" ]; then
         log_info "로그 경로: $LOG_PATH"
@@ -954,17 +1293,17 @@ prompt_log_path() {
         return 0
     fi
 
-    log_info "기본 로그 경로: $DEFAULT_LOG_PATH"
-    read -p "   📝 로그 경로를 입력하세요 (엔터 시 기본값 사용): " INPUT_LOG_PATH
-    LOG_PATH="${INPUT_LOG_PATH:-$DEFAULT_LOG_PATH}"
+    tui_input LOG_PATH "로그 경로" "$DEFAULT_LOG_PATH" tui_validate_non_empty
 }
 
 # @description 설치 경로 결정 (기존 설치 감지 또는 사용자 입력)
 determine_install_dir() {
     log_step "설치 위치 설정"
 
-    # 기존 서비스 덮어쓰기(OVERWRITE_EXISTING=Y)인 경우 추가 입력 없이 기존 위치 유지
-    if [ "$OVERWRITE_EXISTING" != "Y" ] || [ -z "$DEST_DIR" ]; then
+    # 마법사 완료 상태 또는 기존 서비스 덮어쓰기(OVERWRITE_EXISTING=Y)인 경우 추가 입력 없이 유지
+    if ([ "${WIZARD_COMPLETED:-0}" -eq 1 ] && [ -n "$DEST_DIR" ]) || ([ "$OVERWRITE_EXISTING" = "Y" ] && [ -n "$DEST_DIR" ]); then
+        :
+    else
         # 기존 설치 감지 (사전 감지가 안 되었을 경우의 Fallback)
         PREVIOUS_INSTALL_LOC=""
 
@@ -1007,9 +1346,7 @@ determine_install_dir() {
         fi
 
         if [ -z "$DEST_DIR" ]; then
-            log_info "기본 설치 위치: $DEFAULT_INSTALL_DIR"
-            read -p "   📂 설치할 위치를 입력하세요 (엔터 시 기본값 사용): " INPUT_LOC
-            DEST_DIR="${INPUT_LOC:-$DEFAULT_INSTALL_DIR}"
+            tui_input DEST_DIR "설치할 위치" "$DEFAULT_INSTALL_DIR" tui_validate_non_empty
         fi
     fi
 
@@ -1084,8 +1421,8 @@ copy_legacy_files() {
         cp -rf "$SCRIPT_DIR/cron" "$DEST_DIR/bin/"
     fi
 
-    # 관리 및 유틸리티 스크립트 복사 (uninstall_service.sh, rollback_service.sh, utils.sh, bootstrap.sh)
-    local MGMT_SCRIPTS=("uninstall_service.sh" "rollback_service.sh" "utils.sh" "bootstrap.sh")
+    # 관리 및 유틸리티 스크립트 복사 (uninstall_service.sh, rollback_service.sh, utils.sh, tui.sh, bootstrap.sh)
+    local MGMT_SCRIPTS=("uninstall_service.sh" "rollback_service.sh" "utils.sh" "tui.sh" "bootstrap.sh")
     for script in "${MGMT_SCRIPTS[@]}"; do
         if [ -f "$SCRIPT_DIR/$script" ]; then
             cp -f "$SCRIPT_DIR/$script" "$DEST_DIR/bin/"
@@ -1246,19 +1583,8 @@ configure_tomcat_env() {
             echo -e "   (감지된 기본 경로: ${CYAN}$DETECTED_TOMCAT${NC})"
         fi
 
-        while true; do
-            read -p "   Tomcat 경로 (기본값: ${DETECTED_TOMCAT:-/opt/tomcat}): " USER_TOMCAT_INPUT
-            USER_TOMCAT_INPUT="${USER_TOMCAT_INPUT:-${DETECTED_TOMCAT:-/opt/tomcat}}"
-
-            if [ -f "$USER_TOMCAT_INPUT/bin/catalina.sh" ]; then
-                TARGET_CATALINA_HOME="$USER_TOMCAT_INPUT"
-                log_success "유효한 Tomcat 설치 경로 확인 완료: $TARGET_CATALINA_HOME"
-                break
-            else
-                log_error "해당 경로에서 bin/catalina.sh 를 찾을 수 없습니다: $USER_TOMCAT_INPUT"
-                echo -e "   ${YELLOW}Tomcat이 설치된 올바른 디렉터리 경로를 다시 입력해 주세요.${NC}"
-            fi
-        done
+        tui_input TARGET_CATALINA_HOME "Tomcat 경로" "${DETECTED_TOMCAT:-/opt/tomcat}" tui_validate_tomcat_home
+        log_success "유효한 Tomcat 설치 경로 확인 완료: $TARGET_CATALINA_HOME"
     fi
 
     # 3. .env 환경 파일에 CATALINA_HOME 영구 저장
@@ -1448,6 +1774,9 @@ install_docker_mode() {
     # 설치 위치 결정
     determine_docker_install_dir
 
+    # 최종 설정 요약 및 확인 (TUI 활성 시)
+    confirm_install_plan
+
     # 재배포 시 이전 상태 롤백 스냅샷 저장
     create_rollback_snapshot
 
@@ -1529,7 +1858,9 @@ determine_docker_install_dir() {
     log_step "설치 위치 설정"
 
     # 기존 서비스 덮어쓰기(OVERWRITE_EXISTING=Y)인 경우 추가 입력 없이 기존 위치 유지
-    if [ "$OVERWRITE_EXISTING" != "Y" ] || [ -z "$DEST_DIR" ]; then
+    if [ "${WIZARD_COMPLETED:-0}" -eq 1 ] && [ -n "$DEST_DIR" ]; then
+        :
+    elif [ "$OVERWRITE_EXISTING" != "Y" ] || [ -z "$DEST_DIR" ]; then
         # 기존 설치 위치 감지 (사전 감지가 안 되었을 경우의 Fallback)
         DEST_DIR=""
 
@@ -1557,9 +1888,7 @@ determine_docker_install_dir() {
         fi
 
         if [ -z "$DEST_DIR" ]; then
-            log_info "기본 설치 위치: $DEFAULT_INSTALL_DIR"
-            read -p "   📂 설치할 위치를 입력하세요 (엔터 시 기본값 사용): " INPUT_LOC
-            DEST_DIR="${INPUT_LOC:-$DEFAULT_INSTALL_DIR}"
+            tui_input DEST_DIR "설치할 위치" "$DEFAULT_INSTALL_DIR" tui_validate_non_empty
         fi
     fi
 
@@ -1591,27 +1920,21 @@ load_or_build_docker_image() {
     local IMAGE_TAG="@dockerImage@"
 
     if [ -f "$TAR_FILE" ]; then
-        log_step "Docker 이미지 로드 중 ($TAR_FILE)..."
-        docker load -i "$TAR_FILE"
+        tui_spin "Docker 이미지 로드 중 ($TAR_FILE)..." docker load -i "$TAR_FILE"
         if [ $? -ne 0 ]; then
             log_error "Docker 이미지 로드 실패"
             exit 1
         fi
         log_success "Docker 이미지 로드 완료."
     elif [ -f "$DOCKERFILE_PATH" ] && ([ -d "$PKG_ROOT/libs" ] || [ -d "$PKG_ROOT/lib" ] || [ -d "$PKG_ROOT/webapps" ]); then
-        log_step "Docker 이미지 빌드 중 (Dockerfile 기반)..."
-        log_info "빌드 컨텍스트: $PKG_ROOT"
-        log_info "Dockerfile: $DOCKERFILE_PATH"
-        log_info "이미지 태그: $IMAGE_TAG"
-
-        docker build --no-cache --build-arg APP_NAME="$APP_NAME" -t "$IMAGE_TAG" -t "${APP_NAME}:latest" -f "$DOCKERFILE_PATH" "$PKG_ROOT"
+        log_info "빌드 컨텍스트: $PKG_ROOT | Dockerfile: $DOCKERFILE_PATH | 태그: $IMAGE_TAG"
+        tui_spin "Docker 이미지 빌드 중 ($IMAGE_TAG)..." docker build --no-cache --build-arg APP_NAME="$APP_NAME" -t "$IMAGE_TAG" -t "${APP_NAME}:latest" -f "$DOCKERFILE_PATH" "$PKG_ROOT"
         if [ $? -ne 0 ]; then
             log_error "Docker 이미지 빌드 실패"
             exit 1
         fi
     else
-        log_step "원격 레지스트리에서 Docker 이미지 다운로드 중 (docker pull $IMAGE_TAG)..."
-        docker pull "$IMAGE_TAG"
+        tui_spin "원격 레지스트리에서 Docker 이미지 다운로드 중 ($IMAGE_TAG)..." docker pull "$IMAGE_TAG"
         if [ $? -ne 0 ]; then
             log_error "Docker 이미지 다운로드 실패: $IMAGE_TAG"
             log_warning "사설 레지스트리인 경우 'docker login' 및 Docker 데몬의 insecure-registries 설정을 확인해주세요."
@@ -1637,8 +1960,8 @@ copy_docker_files() {
     cp "$COMPOSE_SRC" "$DEST_DIR/"
 
     # 2. Bin Scripts
-    # Docker 실행 및 관리에 필요한 스크립트 복사 (Legacy와 일관된 인터페이스 제공)
-    local MGMT_SCRIPTS=("start.sh" "stop.sh" "status.sh" "uninstall_service.sh" "rollback_service.sh" "utils.sh" "bootstrap.sh")
+    # 관리 및 유틸리티 스크립트 복사 (Docker 실행 및 관리에 필요한 스크립트)
+    local MGMT_SCRIPTS=("start.sh" "stop.sh" "status.sh" "uninstall_service.sh" "rollback_service.sh" "utils.sh" "tui.sh" "bootstrap.sh")
     for script in "${MGMT_SCRIPTS[@]}"; do
         if [ -f "$SCRIPT_DIR/$script" ]; then
             cp -rf "$SCRIPT_DIR/$script" "$DEST_DIR/bin/"

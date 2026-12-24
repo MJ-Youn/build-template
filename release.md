@@ -2,6 +2,48 @@
 
 `io.github.mj-youn.distribution` (Gradle) & `distribution-maven-plugin` (Maven) 빌드/배포 플러그인의 버전별 릴리즈 노트입니다. ✨
 
+## 🎯 [4.0.0] - 2026-12-24
+
+> 🚀 **Major Release** — 서비스 배포·롤백·삭제 스크립트를 **외부 의존성 없는 Pure Bash 풀스크린 ANSI TUI + 마우스(SGR 클릭/스크롤 휠) 마법사**로 전면 개편했습니다. 비대화형(CI/CD), `--no-tui`, `--yes` 환경에서는 기존 텍스트 프롬프트/자동 실행 모드로 완벽히 폴백됩니다.
+
+### ✨ 주요 신규 기능 및 변경 사항 (Major Changes)
+
+#### 1. 🖥️ Pure Bash 풀스크린 TUI 라이브러리 추가 (`scripts/common/tui.sh`)
+
+- **Alternate Screen Buffer 기반 한 화면 전환**: `\033[?1049h` 진입 / `\033[?1049l` 복귀를 통해 단계 이동 시 스크롤되지 않고 한 화면 안에서 상단 고정 헤더와 스텝 진행 바(`● 완료 ── ◉ 현재 ── ○ 대기`)가 깔끔하게 갱신됩니다.
+- **SGR 마우스 클릭 및 스크롤 휠 지원**: `\033[?1000h\033[?1006h` 확장 모드를 지원해 마우스 클릭으로 메뉴 선택, 체크박스 토글, `[ ← 이전 ] / [ Enter 선택 ] / [ × 종료 ]` 버튼 조작 및 휠 스크롤이 가능합니다. (`TUI_MOUSE=0`으로 비활성화 가능)
+- **안전한 입력 및 종료 복구**: 텍스트 입력(`tui_input`) 중에는 마우스 트래킹을 잠시 해제해 터미널 복사/붙여넣기를 보장하며, 종료·인터럽트(`EXIT`/`INT`/`TERM`) `trap`으로 커서·마우스·대체 화면을 항상 복원합니다.
+- **한글/이모지 정렬 보정 및 Bash 3.2+ 호환**: 좌측 보더(Lipgloss 스타일) 레이아웃과 `_tui_pad_right` 표시 너비 계산으로 한글/영문 라벨 정렬이 깨지지 않으며 macOS(Bash 3.2) 및 Linux(Bash 4+/5+)에서 모두 동작합니다.
+- **공통 부트스트랩 연동 (`scripts/common/bootstrap.sh`)**: `tui.sh` 자동 로드 및 미존재 시 Plain 폴백 함수 정의.
+
+#### 2. 🚀 `install_service.sh` 풀스크린 배포 마법사 전환
+
+- 기존 배포/런타임/롤백/삭제 핵심 로직은 100% 그대로 유지하면서 인터랙션 계층을 풀스크린 TUI 마법사(`run_tui_install_wizard`)로 분리했습니다.
+- **기존 설치 감지 시 허브 메뉴(`Step 0`)**: 업데이트 배포(1~3단계 자동 생략 후 기존 설정을 승계해 최종 요약 화면 직행) / 신규 경로 설치 / 롤백 / 서비스 제거를 한 화면에서 선택할 수 있습니다.
+- **실행 전 최종 설정 요약 카드(`Step 4`)**: 배포 방식·엔진·권한·설치/로그 경로를 검토한 뒤 실행·수정·취소를 선택할 수 있으며, `ESC` / `←` 키 또는 `[ ← 이전 ]` 클릭으로 실제 이전 단계로 복귀 가능합니다.
+- Docker 이미지 로드/빌드/다운로드 단계에 `tui_spin` 스피너 적용 및 실패 시 캡처 로그 출력.
+- **`--no-tui`, `--yes` / `-y` CLI 옵션 추가**.
+
+#### 3. ⏪ `rollback_service.sh` 풀스크린 롤백 마법사 전환
+
+- `스냅샷 선택 ── 확인 ── 복원` 2단계 풀스크린 마법사(`run_tui_rollback_wizard`) 적용.
+- 스냅샷 목록을 방향키/마우스 클릭/휠로 선택하고 요약 카드에서 최종 확인(양방향 `ESC` 복귀 지원).
+- `--no-tui` 옵션 추가 및 삭제/전체 삭제 확인에 `tui_confirm` 적용.
+
+#### 4. 🗑️ `uninstall_service.sh` 풀스크린 삭제 마법사 전환
+
+- `방식 선택 ── 삭제 옵션 ── 최종 확인` 풀스크린 마법사(`run_tui_uninstall_wizard`) 적용.
+- **`tui_multiselect` 체크박스**로 로그 디렉토리 및 Docker 이미지 삭제 여부를 한 화면에서 토글 선택(마우스 클릭 / `Space`).
+- 최종 요약 카드에서 삭제/보존 항목을 색상으로 구분해 확인 후 실행(`--no-tui` 옵션 지원).
+
+#### 5. 🧪 테스트 및 버전 동기화
+
+- `scripts/common/tests/test_tui.sh` 단위 테스트 32건 추가 (구문 검사, 환경 감지, Plain 폴백, 인라인 검증, SGR 마우스 파싱, 스텝 바, `bootstrap.sh` 폴백, `--help` 옵션).
+- 실제 PTY 가상 터미널 환경에서 풀스크린 Alt-Screen 전환 및 SGR 마우스 클릭/휠/복원 동작 검증 완료.
+- 전체 Bash 테스트 스위트 통과 (`test_build_deploy.sh` 12 + `test_docker_rootless.sh` 22 + `test_rollback.sh` 31 + `test_tui.sh` 32 = **97 passed, 0 failed**).
+
+---
+
 ## 🎯 [3.6.2] - 2026-12-02
 
 > 🛠️ **Patch Release** — `distHelp`/`help` 배포 가이드에서 중복된 `packageJar`/`packageTomcat` 안내를 `package`/`deployService` 중심으로 단순화하고, 구 경로(`~/bin`) 로그 스크립트 마이그레이션 시 `hash -r` 캐시 초기화 안내를 추가했습니다.
@@ -9,10 +51,12 @@
 ### ✨ 주요 개선 사항 (Improvements)
 
 #### 1. 📖 빌드 및 배포 가이드 단순화 (`DistributionPlugin.java`, `HelpMojo.java`)
+
 - `packageType` 설정 및 `-Ptype`/`-Dtype` 옵션으로 자동 분기되는 `package` / `deployService` (`mvn clean package` / `mvn distribution:deploy`) 명령어 중심으로 가이드를 통합해 가독성을 개선했습니다.
 - 기존 `packageJar`, `packageTomcat`, `deployJar`, `deployTomcat` 태스크는 하위 호환성을 위해 유지됩니다.
 
 #### 2. 🔄 `tail-log-*.sh` 마이그레이션 시 쉘 캐시 안내 추가 (`install_service.sh`)
+
 - 구 경로(`~/bin/tail-log-<appName>.sh`) 정리 후 새 표준 경로(`~/.local/bin` 또는 `/usr/local/bin`)로 이동될 때, 현재 터미널의 `bash` 경로 캐시로 인해 구 경로를 참조하지 않도록 `hash -r` 실행 안내 문구를 추가했습니다.
 
 ---

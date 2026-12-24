@@ -95,3 +95,120 @@ else
         done
     }
 fi
+
+# tui.sh 로드 시도 (미존재 시 Plain 폴백 정의)
+TUI_PATH="$BOOTSTRAP_DIR/tui.sh"
+if [ -f "$TUI_PATH" ]; then
+    source "$TUI_PATH"
+else
+    tui_is_enabled() { return 1; }
+    tui_is_alt_screen() { return 1; }
+    tui_screen_enter() { return 0; }
+    tui_screen_exit() { return 0; }
+    tui_cleanup() { return 0; }
+    tui_install_trap() { return 0; }
+    tui_step_bar() { return 0; }
+    tui_frame_begin() {
+        log_header "$1"
+        [ -n "${2:-}" ] && echo -e "   ${2}"
+    }
+    tui_header() {
+        log_header "$1"
+        [ -n "${2:-}" ] && echo -e "   ${2}"
+    }
+    tui_section() { log_step "$1"; }
+    tui_kv() { printf "   %-14s : %b\n" "$1" "$2"; }
+    tui_summary_box() {
+        local title="$1"
+        shift
+        echo -e "\n   ${BOLD}${title}${NC}"
+        local item
+        for item in "$@"; do
+            tui_kv "${item%%|*}" "${item#*|}"
+        done
+        echo ""
+    }
+    tui_select() {
+        local __out_var="$1"
+        local prompt="$2"
+        local default_idx="${3:-0}"
+        shift 3
+        local values=() labels=() raw v rest l
+        for raw in "$@"; do
+            v="${raw%%|*}"
+            rest="${raw#*|}"
+            [ "$rest" = "$raw" ] && l="$v" || l="${rest%%|*}"
+            values+=("$v")
+            labels+=("$l")
+        done
+        local count=${#values[@]}
+        local i=0
+        echo -e "\n   ${BOLD}${prompt}${NC}"
+        while [ "$i" -lt "$count" ]; do
+            echo "   $((i + 1))) ${labels[$i]}"
+            i=$((i + 1))
+        done
+        local def_num=$((default_idx + 1))
+        local ans=""
+        while true; do
+            read -r -p "   선택 [1-${count}] (기본값: ${def_num}): " ans
+            ans="${ans:-$def_num}"
+            if [[ "$ans" =~ ^[0-9]+$ ]] && [ "$ans" -ge 1 ] && [ "$ans" -le "$count" ]; then
+                printf -v "$__out_var" '%s' "${values[$((ans - 1))]}"
+                return 0
+            fi
+        done
+    }
+    tui_multiselect() {
+        local __out_var="$1"
+        local prompt="$2"
+        shift 2
+        local result="" raw v rest l s def_str ans
+        for raw in "$@"; do
+            v="${raw%%|*}"
+            rest="${raw#*|}"
+            l="${rest%%|*}"
+            s="${rest#*|}"
+            [ "$s" = "on" ] && def_str="Y" || def_str="N"
+            read -r -p "   ❓ ${l}? (y/N, 기본: ${def_str}): " ans
+            ans="${ans:-$def_str}"
+            if [[ "$ans" =~ ^[Yy]$ ]]; then
+                result="${result:+${result} }${v}"
+            fi
+        done
+        printf -v "$__out_var" '%s' "$result"
+        return 0
+    }
+    tui_input() {
+        local __out_var="$1"
+        local label="$2"
+        local default_val="${3:-}"
+        local validator="${4:-}"
+        local val=""
+        while true; do
+            read -r -p "   ${label} (기본값: ${default_val}): " val
+            val="${val:-$default_val}"
+            if [ -n "$validator" ] && declare -F "$validator" >/dev/null 2>&1; then
+                "$validator" "$val" && break
+            else
+                break
+            fi
+        done
+        printf -v "$__out_var" '%s' "$val"
+        return 0
+    }
+    tui_confirm() {
+        local prompt="$1"
+        local default_ans="${2:-N}"
+        local ans=""
+        read -r -p "   ❓ ${prompt} (y/N, 기본: ${default_ans}): " ans
+        ans="${ans:-$default_ans}"
+        [[ "$ans" =~ ^[Yy]$ ]] && return 0 || return 1
+    }
+    tui_spin() {
+        local message="$1"
+        shift
+        log_info "$message"
+        "$@"
+    }
+fi

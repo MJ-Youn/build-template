@@ -55,8 +55,13 @@ for arg in "$@"; do
             echo "사용법: $0 [옵션]"
             echo "  --sudo, --root, --system   시스템(root) 모드로 설치된 서비스 제거"
             echo "  --user, --non-root         일반 사용자(Non-root) 모드로 설치된 서비스 제거 (기본값)"
+            echo "  --no-tui                   TUI 화면을 끄고 기존 텍스트 프롬프트 모드로 실행"
             echo "  --help, -h                 도움말 출력"
             exit 0
+            ;;
+        --no-tui)
+            NO_TUI=1
+            export NO_TUI
             ;;
         --sudo|--root|--system|--system-mode)
             IS_USER_MODE=0
@@ -138,28 +143,163 @@ detect_deploy_mode() {
         return
     fi
 
-    # 4. 자동 감지 실패 → 사용자 선택
+    # 4. 자동 감지 실패
+    if tui_is_enabled; then
+        return 1
+    fi
     log_warning "배포 방식을 자동으로 감지할 수 없습니다."
-    echo ""
-    echo -e "   ${BOLD}제거할 배포 방식을 선택하세요:${NC}"
-    echo -e "   ${CYAN}1) Legacy${NC}  - Java(Jar) 직접 실행 방식"
-    echo -e "   ${CYAN}2) Docker${NC}  - Docker 컨테이너 실행 방식"
-    echo ""
+    if ! tui_select DEPLOY_MODE "제거할 배포 방식을 선택하세요" 0 \
+        "legacy|Legacy|Java(Jar/Tomcat) 직접 실행 방식" \
+        "docker|Docker|Docker 컨테이너 실행 방식"; then
+        tui_screen_exit
+        log_info "삭제가 취소되었습니다."
+        exit 0
+    fi
+}
+
+# @description 로그 경로 사전 탐색 (.env 기반)
+resolve_uninstall_log_path() {
+    local ENV_TARGET="$PROP_FILE"
+    if [ "$DEPLOY_MODE" = "legacy" ]; then
+        if [ -f "$INSTALL_DIR/bin/.env" ]; then
+            ENV_TARGET="$INSTALL_DIR/bin/.env"
+        elif [ -f "$INSTALL_DIR/.env" ]; then
+            ENV_TARGET="$INSTALL_DIR/.env"
+        fi
+    elif [ "$DEPLOY_MODE" = "docker" ]; then
+        if [ -f "$INSTALL_DIR/.env" ]; then
+            ENV_TARGET="$INSTALL_DIR/.env"
+        elif [ -f "$INSTALL_DIR/bin/.env" ]; then
+            ENV_TARGET="$INSTALL_DIR/bin/.env"
+        fi
+    fi
+
+    DETECTED_LOG_PATH=""
+    if [ -f "$ENV_TARGET" ]; then
+        local LOG_PATH_Line
+        LOG_PATH_Line=$(grep "^LOG_PATH=" "$ENV_TARGET" 2>/dev/null | head -n 1)
+        if [ -n "$LOG_PATH_Line" ]; then
+            DETECTED_LOG_PATH=$(echo "$LOG_PATH_Line" | cut -d'=' -f2 | tr -d '"' | tr -d "'")
+        fi
+    fi
+    DETECTED_LOG_PATH="${DETECTED_LOG_PATH:-$INSTALL_DIR/log}"
+}
+
+# @description 풀스크린 TUI 서비스 제거 마법사 (방식 선택 ↔ 삭제 옵션 체크박스 ↔ 확인)
+run_tui_uninstall_wizard() {
+    local WIZ_TITLE="🗑️ 서비스 삭제  ·  ${APP_NAME}"
+    local WIZ_SUB="설치 디렉토리: ${INSTALL_DIR}"
+    local STEP_LABELS="방식 선택,삭제 옵션,최종 확인"
+    local step=2
+    local mode_detected=1
+    if [ -z "$DEPLOY_MODE" ]; then
+        mode_detected=0
+        step=1
+    fi
+
+    UNINSTALL_WIZARD_DONE=0
+    DELETE_LOGS_CHOICE=0
+    DELETE_IMAGE_CHOICE=0
+
+    local IMAGE_TAG="@dockerImage@"
+    if [[ "$IMAGE_TAG" == "@""dockerImage@" ]]; then
+        IMAGE_TAG="${APP_NAME}:latest"
+    fi
+
+    tui_screen_enter
 
     while true; do
-        read -p "   선택 [1/2] (기본값: 1): " MODE_INPUT
-        MODE_INPUT="${MODE_INPUT:-1}"
-        case "$MODE_INPUT" in
+        case "$step" in
             1)
-                DEPLOY_MODE="legacy"
-                break
+                tui_frame_begin "$WIZ_TITLE" "$WIZ_SUB" 1 "$STEP_LABELS"
+                if ! tui_select DEPLOY_MODE "제거할 배포 방식을 선택하세요" 0 \
+                    "legacy|Legacy|Java(Jar/Tomcat) 직접 실행 방식" \
+                    "docker|Docker|Docker 컨테이너 실행 방식"; then
+                    tui_screen_exit
+                    log_info "삭제가 취소되었습니다."
+                    exit 0
+                fi
+                step=2
                 ;;
             2)
-                DEPLOY_MODE="docker"
-                break
+                resolve_uninstall_log_path
+                local opts=()
+                [ -d "$DETECTED_LOG_PATH" ] && opts+=("logs|로그 디렉토리 함께 삭제 (${DETECTED_LOG_PATH})|off")
+                [ "$DEPLOY_MODE" = "docker" ] && opts+=("image|Docker 이미지 함께 삭제 (${IMAGE_TAG})|off")
+
+                if [ ${#opts[@]} -eq 0 ]; then
+                    step=3
+                    continue
+                fi
+
+                tui_frame_begin "$WIZ_TITLE" "$WIZ_SUB" 2 "$STEP_LABELS"
+                local selected=""
+                tui_multiselect selected "추가로 삭제할 항목을 선택하세요 (선택 안 함 시 보존)" "${opts[@]}"
+                local rc=$?
+                if [ "$rc" -eq 2 ]; then
+                    if [ "$mode_detected" -eq 0 ]; then
+                        step=1
+                        continue
+                    fi
+                    tui_screen_exit
+                    log_info "삭제가 취소되었습니다."
+                    exit 0
+                elif [ "$rc" -ne 0 ]; then
+                    tui_screen_exit
+                    log_info "삭제가 취소되었습니다."
+                    exit 0
+                fi
+
+                DELETE_LOGS_CHOICE=0
+                DELETE_IMAGE_CHOICE=0
+                case " $selected " in *" logs "*) DELETE_LOGS_CHOICE=1 ;; esac
+                case " $selected " in *" image "*) DELETE_IMAGE_CHOICE=1 ;; esac
+                step=3
                 ;;
-            *)
-                log_warning "잘못된 입력입니다. 1 또는 2를 입력해주세요."
+            3)
+                resolve_uninstall_log_path
+                local log_summary="보존"
+                [ "$DELETE_LOGS_CHOICE" -eq 1 ] && log_summary="${RED}삭제${NC} (${DETECTED_LOG_PATH})"
+                local img_summary="해당 없음"
+                if [ "$DEPLOY_MODE" = "docker" ]; then
+                    img_summary="보존 (${IMAGE_TAG})"
+                    [ "$DELETE_IMAGE_CHOICE" -eq 1 ] && img_summary="${RED}삭제${NC} (${IMAGE_TAG})"
+                fi
+
+                tui_frame_begin "$WIZ_TITLE" "$WIZ_SUB" 3 "$STEP_LABELS"
+                tui_summary_box "⚠️ 삭제 대상 최종 확인 (되돌릴 수 없음)" \
+                    "앱 이름|${APP_NAME}" \
+                    "배포 방식|${DEPLOY_MODE}" \
+                    "설치 경로|${RED}${INSTALL_DIR}${NC}" \
+                    "로그 데이터|${log_summary}" \
+                    "Docker 이미지|${img_summary}"
+
+                local decision=""
+                tui_select decision "정말로 서비스를 삭제하시겠습니까?" 1 \
+                    "run|삭제 실행|서비스 중지·등록 해제 및 선택 항목 삭제" \
+                    "edit|삭제 옵션 다시 선택|이전 단계로 돌아가기" \
+                    "cancel|취소|변경 사항 없이 종료"
+                local rc=$?
+                if [ "$rc" -eq 2 ] || [ "$decision" = "edit" ]; then
+                    if [ -d "$DETECTED_LOG_PATH" ] || [ "$DEPLOY_MODE" = "docker" ]; then
+                        step=2
+                    elif [ "$mode_detected" -eq 0 ]; then
+                        step=1
+                    else
+                        tui_screen_exit
+                        log_info "삭제가 취소되었습니다."
+                        exit 0
+                    fi
+                    continue
+                elif [ "$rc" -ne 0 ] || [ "$decision" = "cancel" ]; then
+                    tui_screen_exit
+                    log_info "삭제가 취소되었습니다."
+                    exit 0
+                fi
+
+                tui_screen_exit
+                UNINSTALL_WIZARD_DONE=1
+                return 0
                 ;;
         esac
     done
@@ -167,17 +307,21 @@ detect_deploy_mode() {
 
 # @description 서비스 제거 메인 함수
 uninstall_service() {
-    log_header "서비스 삭제 시작 ($APP_NAME)" "🗑️"
+    UNINSTALL_WIZARD_DONE=0
+    DELETE_LOGS_CHOICE=0
+    DELETE_IMAGE_CHOICE=0
 
-    log_warning "이 작업은 되돌릴 수 없습니다."
-    log_info "설치 디렉토리: $INSTALL_DIR"
-
-    # 배포 방식 감지
-    detect_deploy_mode
-    log_info "제거 대상 배포 방식: $DEPLOY_MODE"
-
-    # 사용자 확인
-    confirm_uninstall
+    if tui_is_enabled; then
+        # 출력 없이 자동 감지 시도 후 풀스크린 마법사 진입
+        detect_deploy_mode >/dev/null 2>&1 || true
+        run_tui_uninstall_wizard
+    else
+        tui_header "🗑️ 서비스 삭제  ·  $APP_NAME" "설치 디렉토리: $INSTALL_DIR"
+        log_warning "이 작업은 되돌릴 수 없습니다."
+        detect_deploy_mode
+        log_info "제거 대상 배포 방식: $DEPLOY_MODE"
+        confirm_uninstall
+    fi
 
     # 1. 서비스 중지 및 비활성화
     stop_and_disable_service
@@ -205,13 +349,20 @@ uninstall_service() {
 
 # @description 사용자에게 삭제 확인 요청
 confirm_uninstall() {
-    read -p "   ❓ 정말로 삭제하시겠습니까? (y/N): " CONFIRM
-    CONFIRM=${CONFIRM:-N}
-
-    if [[ ! "$CONFIRM" =~ ^[Yy]$ ]]; then
+    if tui_is_enabled; then
+        tui_screen_enter
+        tui_frame_begin "🗑️ 서비스 삭제  ·  ${APP_NAME}" "설치 디렉토리: ${INSTALL_DIR}" 2 "방식 선택,삭제 확인,제거"
+        tui_summary_box "⚠️ 삭제 대상 확인" \
+            "앱 이름|${APP_NAME}" \
+            "배포 방식|${DEPLOY_MODE}" \
+            "설치 경로|${INSTALL_DIR}"
+    fi
+    if ! tui_confirm "정말로 삭제하시겠습니까?" "N"; then
+        tui_screen_exit
         log_info "삭제가 취소되었습니다."
         exit 0
     fi
+    tui_screen_exit
 }
 
 # @description 서비스 중지 및 비활성화 (Legacy + Docker 통합)
@@ -349,10 +500,13 @@ remove_logs() {
 
     if [ -d "$LOG_PATH" ]; then
         log_info "감지된 로그 경로: $LOG_PATH"
-        read -p "   ❓ 로그 파일도 함께 삭제하시겠습니까? (y/N): " DEL_LOG
-        DEL_LOG=${DEL_LOG:-N}
-
-        if [[ "$DEL_LOG" =~ ^[Yy]$ ]]; then
+        local DO_DEL_LOG=0
+        if [ "${UNINSTALL_WIZARD_DONE:-0}" -eq 1 ]; then
+            DO_DEL_LOG="${DELETE_LOGS_CHOICE:-0}"
+        elif tui_confirm "로그 파일도 함께 삭제하시겠습니까?" "N"; then
+            DO_DEL_LOG=1
+        fi
+        if [ "$DO_DEL_LOG" -eq 1 ]; then
             if is_safe_path "$LOG_PATH"; then
                 # 로그 경로가 앱 전용 디렉토리이면 전체 삭제
                 log_info "로그 디렉토리 삭제 중..."
@@ -406,9 +560,13 @@ remove_docker_image() {
     fi
 
     # Docker 이미지 삭제 여부 확인
-    read -p "   ❓ Docker 이미지($IMAGE_TAG)를 삭제하시겠습니까? (y/N): " DEL_IMG
-    DEL_IMG=${DEL_IMG:-N}
-    if [[ "$DEL_IMG" =~ ^[Yy]$ ]]; then
+    local DO_DEL_IMG=0
+    if [ "${UNINSTALL_WIZARD_DONE:-0}" -eq 1 ]; then
+        DO_DEL_IMG="${DELETE_IMAGE_CHOICE:-0}"
+    elif tui_confirm "Docker 이미지($IMAGE_TAG)를 삭제하시겠습니까?" "N"; then
+        DO_DEL_IMG=1
+    fi
+    if [ "$DO_DEL_IMG" -eq 1 ]; then
         if docker image inspect "$IMAGE_TAG" >/dev/null 2>&1; then
             docker rmi "$IMAGE_TAG"
             log_success "Docker 이미지 삭제 완료 ($IMAGE_TAG)"
