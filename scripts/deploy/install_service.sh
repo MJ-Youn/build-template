@@ -940,16 +940,63 @@ confirm_install_plan() {
     fi
 }
 
-# @description 풀스크린 TUI 마법사 (한 화면 전환 + ESC/마우스 이전 단계 복귀)
+# @description 패키지 구조/CLI 옵션 기반 배포 방식 및 런타임 엔진 무프롬프트 자동 감지
+detect_wizard_defaults() {
+    DEPLOY_MODE_AUTO=0
+    RUNTIME_ENGINE_AUTO=0
+
+    # 1. 배포 방식 자동 감지 (CLI 지정 또는 패키지 구조)
+    if [ -n "$DEPLOY_MODE" ]; then
+        DEPLOY_MODE_AUTO=1
+    else
+        local TAR_FILES=("$PKG_ROOT"/*.tar)
+        if [ -e "${TAR_FILES[0]}" ]; then
+            DEPLOY_MODE="docker"
+            DEPLOY_MODE_AUTO=1
+        elif [ -f "$PKG_ROOT/docker/docker-compose.yml" ] || [ -f "$PKG_ROOT/docker-compose.yml" ]; then
+            if [ ! -d "$PKG_ROOT/libs" ] && [ ! -d "$PKG_ROOT/lib" ] && [ ! -d "$PKG_ROOT/webapps" ]; then
+                DEPLOY_MODE="docker"
+                DEPLOY_MODE_AUTO=1
+            fi
+        fi
+    fi
+
+    # 2. 런타임 엔진 자동 감지 (CLI 지정 또는 패키지 구조)
+    if [ "$DEPLOY_MODE" = "docker" ]; then
+        RUNTIME_ENGINE="docker"
+        RUNTIME_ENGINE_AUTO=1
+    elif [ -n "$RUNTIME_ENGINE" ]; then
+        RUNTIME_ENGINE_AUTO=1
+    elif [ -d "$PKG_ROOT/webapps/ROOT" ] || [ -d "$PKG_ROOT/tomcat" ]; then
+        RUNTIME_ENGINE="tomcat"
+        RUNTIME_ENGINE_AUTO=1
+    elif [ -d "$PKG_ROOT/libs" ] || [ -d "$PKG_ROOT/lib" ]; then
+        RUNTIME_ENGINE="jar"
+        RUNTIME_ENGINE_AUTO=1
+    fi
+}
+
+# @description 풀스크린 TUI 마법사 (한 화면 전환 + 자동 감지 단계 생략 + ESC/마우스 이전 단계 복귀)
 run_tui_install_wizard() {
     local MODE_SUBTITLE="시스템 모드 (Root / System Mode)"
     [ "$IS_USER_MODE" -eq 1 ] && MODE_SUBTITLE="일반 사용자 모드 (Non-root / User Mode · ${REAL_USER})"
     local WIZ_TITLE="🚀 Service Deployment Manager  ·  ${APP_NAME}"
     local STEP_LABELS="방식,엔진,경로,확인"
 
+    detect_wizard_defaults
+    local ALLOW_EDIT_AUTO=0
+    local FIRST_NEW_STEP=1
+    if [ "$DEPLOY_MODE_AUTO" -eq 1 ]; then
+        if [ "$DEPLOY_MODE" = "docker" ] || [ "$RUNTIME_ENGINE_AUTO" -eq 1 ]; then
+            FIRST_NEW_STEP=3
+        else
+            FIRST_NEW_STEP=2
+        fi
+    fi
+
     tui_screen_enter
 
-    local step=1
+    local step="$FIRST_NEW_STEP"
     [ "$EXISTING_SERVICE_FOUND" -eq 1 ] && step=0
     local rc=0
     local choice=""
@@ -993,7 +1040,18 @@ run_tui_install_wizard() {
                         LOG_PATH=""
                         DEPLOY_MODE=""
                         RUNTIME_ENGINE=""
-                        step=1
+                        detect_wizard_defaults
+                        ALLOW_EDIT_AUTO=0
+                        if [ "$DEPLOY_MODE_AUTO" -eq 1 ]; then
+                            if [ "$DEPLOY_MODE" = "docker" ] || [ "$RUNTIME_ENGINE_AUTO" -eq 1 ]; then
+                                FIRST_NEW_STEP=3
+                            else
+                                FIRST_NEW_STEP=2
+                            fi
+                        else
+                            FIRST_NEW_STEP=1
+                        fi
+                        step="$FIRST_NEW_STEP"
                         ;;
                     rollback)
                         tui_screen_exit
@@ -1045,6 +1103,8 @@ run_tui_install_wizard() {
                 if [ "$DEPLOY_MODE" = "docker" ]; then
                     RUNTIME_ENGINE="docker"
                     step=3
+                elif [ "$RUNTIME_ENGINE_AUTO" -eq 1 ] && [ "$ALLOW_EDIT_AUTO" -eq 0 ]; then
+                    step=3
                 else
                     [ "$RUNTIME_ENGINE" = "docker" ] && RUNTIME_ENGINE=""
                     step=2
@@ -1060,6 +1120,15 @@ run_tui_install_wizard() {
                     "tomcat|Standalone Apache Tomcat|호스트 외장 톰캣 엔진 구동"
                 rc=$?
                 if [ "$rc" -eq 2 ]; then
+                    if [ "$ALLOW_EDIT_AUTO" -eq 0 ] && [ "$DEPLOY_MODE_AUTO" -eq 1 ]; then
+                        if [ "$EXISTING_SERVICE_FOUND" -eq 1 ]; then
+                            step=0
+                            continue
+                        fi
+                        tui_screen_exit
+                        log_info "설치가 취소되었습니다."
+                        exit 0
+                    fi
                     step=1
                     continue
                 elif [ "$rc" -ne 0 ]; then
@@ -1088,6 +1157,9 @@ run_tui_install_wizard() {
                 [ "$IS_USER_MODE" -eq 1 ] && mode_label="User Mode (Non-root, ${REAL_USER})"
                 local engine_label="${RUNTIME_ENGINE:-jar}"
                 [ "$DEPLOY_MODE" = "docker" ] && engine_label="Container"
+                if [ "$OVERWRITE_EXISTING" != "Y" ] && ([ "$DEPLOY_MODE_AUTO" -eq 1 ] || [ "$RUNTIME_ENGINE_AUTO" -eq 1 ]); then
+                    engine_label="${engine_label} · 자동 감지"
+                fi
                 local install_kind="신규 설치"
                 [ "$OVERWRITE_EXISTING" = "Y" ] && install_kind="업데이트 배포 (롤백 스냅샷 자동 생성)"
 
@@ -1102,7 +1174,7 @@ run_tui_install_wizard() {
                 choice=""
                 tui_select choice "이 설정으로 배포를 진행할까요?" 0 \
                     "run|이 설정으로 배포 시작|즉시 설치 및 서비스 등록 진행" \
-                    "edit|설정 다시 수정하기|이전 단계로 돌아가 경로/방식 수정" \
+                    "edit|설정 다시 수정하기|배포 방식/엔진/경로를 처음부터 수정" \
                     "cancel|취소|변경 사항 없이 종료"
                 rc=$?
                 if [ "$rc" -eq 2 ]; then
@@ -1117,6 +1189,7 @@ run_tui_install_wizard() {
                     log_info "배포가 취소되었습니다."
                     exit 0
                 elif [ "$choice" = "edit" ]; then
+                    ALLOW_EDIT_AUTO=1
                     step=1
                     continue
                 else
