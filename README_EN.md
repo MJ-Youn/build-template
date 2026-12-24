@@ -309,4 +309,9 @@ EXTRA_DIRS="flags data uploads"
 
 For architecture design, SSOT asset synchronization, local verification, and simultaneous multi-portal publication (`publishAllPlugins`), please refer to:
 
-👉 [**Developer & Maintainer Guide (DEVELOPER_GUIDE.md)**](DEVELOPER_GUIDE.md)
+👉 [**GitHub Wiki Documentation**](https://github.com/MJ-Youn/build-template/wiki)
+
+- [**TUI Usage Guide (with screenshots)**](https://github.com/MJ-Youn/build-template/wiki/TUI-Usage-Guide)
+- [**CI/CD Auto-Release Guide (GitHub Actions)**](https://github.com/MJ-Youn/build-template/wiki/CI-CD-Guide)
+- [**Developer & Maintainer Guide**](https://github.com/MJ-Youn/build-template/wiki/Developer-Guide)
+- [**Release Notes**](https://github.com/MJ-Youn/build-template/wiki/Release-Notes)

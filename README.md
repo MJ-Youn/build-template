@@ -365,7 +365,7 @@ mvn distribution:deploy -Denv=prod -Dsudo       # 시스템 데몬 모드로 원
 | **포트 제약**        | **1024 이상 비특권 포트 필수 (사전 검증)**  | 모든 포트 가능 (1~65535)                  |
 | **수동 설치 명령어** | `./deploy/install_service.sh`               | `sudo ./deploy/install_service.sh --sudo` |
 
-> 💡 더 자세한 권한 모델 비교 및 부팅 시 자동 실행(Linger) 설정 방법은 [**DEVELOPER_GUIDE.md**](DEVELOPER_GUIDE.md#5-배포-권한-모델-일반-사용자-모드-기본-vs-시스템-모드)를 참고하세요.
+> 💡 더 자세한 권한 모델 비교 및 부팅 시 자동 실행(Linger) 설정 방법은 [**개발자 가이드 (Wiki)**](https://github.com/MJ-Youn/build-template/wiki/Developer-Guide)를 참고하세요.
 
 ### 📋 상세 동작
 
@@ -859,6 +859,11 @@ EXTRA_DIRS="flags data uploads"
 
 플러그인 아키텍처, 단일 원본(SSOT) 리소스 동기화 원리, 로컬 테스트 및 **원클릭 동시 배포(`publishAllPlugins`)**에 대한 상세 내용은 아래 전용 가이드 문서를 참고하시기 바랍니다:
 
-👉 [**Spring Boot Build & Deploy 플랫폼 개발자 및 관리자 가이드 (DEVELOPER_GUIDE.md)**](DEVELOPER_GUIDE.md)
+👉 [**GitHub Wiki 전체 문서 보기**](https://github.com/MJ-Youn/build-template/wiki)
+
+- [**TUI 배포/롤백/삭제 사용법 (캡처 포함)**](https://github.com/MJ-Youn/build-template/wiki/TUI-Usage-Guide)
+- [**CI/CD 자동 배포 가이드 (GitHub Actions)**](https://github.com/MJ-Youn/build-template/wiki/CI-CD-Guide)
+- [**개발자 및 관리자 가이드 (Developer Guide)**](https://github.com/MJ-Youn/build-template/wiki/Developer-Guide)
+- [**릴리즈 노트 (Release Notes)**](https://github.com/MJ-Youn/build-template/wiki/Release-Notes)
 
 <!-- Antigravity Agent Manager 동기화 테스트 (2026-11-30) -->
