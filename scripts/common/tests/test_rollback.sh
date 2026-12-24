@@ -93,6 +93,16 @@ cat <<'EOF' > "$MOCK_BIN/crontab"
 exit 0
 EOF
 
+# Linux CI 환경에서 getent passwd가 MOCK_HOME 대신 실제 홈(/home/runner)을 반환하지 않도록 격리
+cat <<EOF > "$MOCK_BIN/getent"
+#!/bin/bash
+if [ "\$1" = "passwd" ]; then
+    echo "\${2:-user}:x:1000:1000::${MOCK_HOME}:/bin/bash"
+    exit 0
+fi
+exit 1
+EOF
+
 DOCKER_LOG="$TMP_ROOT/docker_calls.log"
 cat <<EOF > "$MOCK_BIN/docker"
 #!/bin/bash
@@ -141,7 +151,7 @@ esac
 exit 0
 EOF
 
-chmod +x "$MOCK_BIN/systemctl" "$MOCK_BIN/java" "$MOCK_BIN/crontab" "$MOCK_BIN/docker"
+chmod +x "$MOCK_BIN/systemctl" "$MOCK_BIN/java" "$MOCK_BIN/crontab" "$MOCK_BIN/getent" "$MOCK_BIN/docker"
 
 ORIG_PATH="$PATH"
 ORIG_HOME="$HOME"
