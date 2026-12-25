@@ -35,6 +35,7 @@ ACTION="rollback"
 TARGET_REV=""
 DELETE_REV=""
 AUTO_YES=0
+DRY_RUN=0
 EXPLICIT_USER_MODE=""
 
 # CLI 인자 파싱
@@ -83,6 +84,10 @@ while [ $# -gt 0 ]; do
             export NO_TUI
             shift
             ;;
+        --dry-run)
+            DRY_RUN=1
+            shift
+            ;;
         --sudo|--root|--system|--system-mode)
             EXPLICIT_USER_MODE=0
             shift
@@ -99,6 +104,7 @@ while [ $# -gt 0 ]; do
             echo "  --clear, --delete-all      보관 중인 모든 롤백 스냅샷 이력 일괄 삭제"
             echo "  --yes, -y                  확인 프롬프트 없이 즉시 실행"
             echo "  --no-tui                   TUI 화면을 끄고 기존 텍스트 프롬프트 모드로 실행"
+            echo "  --dry-run                  실제 복원/삭제 없이 실행 계획만 출력"
             echo "  --sudo / --user            권한 모드 명시"
             echo "  --help, -h                 도움말 출력"
             exit 0
@@ -569,6 +575,12 @@ delete_snapshot() {
     local SNAP_SIZE=""
     SNAP_SIZE=$(du -sh "$TARGET_DIR" 2>/dev/null | awk '{print $1}')
 
+    if [ "${DRY_RUN:-0}" -eq 1 ]; then
+        log_info "[DRY-RUN] 삭제 예정 스냅샷: $REV_TO_DEL ($TARGET_DIR, 크기: ${SNAP_SIZE:-unknown})"
+        log_success "DRY-RUN 완료: 실제 삭제는 수행되지 않았습니다."
+        return 0
+    fi
+
     if [ "$AUTO_YES" -ne 1 ]; then
         if ! tui_confirm "롤백 스냅샷($REV_TO_DEL, 크기: ${SNAP_SIZE:-unknown})을 삭제하시겠습니까?" "N"; then
             log_info "스냅샷 삭제가 취소되었습니다."
@@ -616,6 +628,12 @@ clear_snapshots() {
 
     local TOTAL_SIZE=""
     TOTAL_SIZE=$(du -sh "$ROLLBACK_BASE" 2>/dev/null | awk '{print $1}')
+
+    if [ "${DRY_RUN:-0}" -eq 1 ]; then
+        log_info "[DRY-RUN] 전체 삭제 예정 스냅샷: ${#REVS[@]}개 ($ROLLBACK_BASE, 총 크기: ${TOTAL_SIZE:-unknown})"
+        log_success "DRY-RUN 완료: 실제 삭제는 수행되지 않았습니다."
+        return 0
+    fi
 
     if [ "$AUTO_YES" -ne 1 ]; then
         if ! tui_confirm "보관 중인 모든 롤백 이력(${#REVS[@]}개, 총 크기: ${TOTAL_SIZE:-unknown})을 삭제하시겠습니까?" "N"; then
@@ -790,6 +808,25 @@ rollback_service() {
         "생성 시각|${CREATED_AT}" \
         "배포 / 엔진|${DEPLOY_MODE} / ${RUNTIME_ENGINE}" \
         "권한 모드|${MODE_DESC}"
+
+    if [ "${DRY_RUN:-0}" -eq 1 ]; then
+        tui_summary_box "🧪 DRY-RUN 롤백 계획 (실제 변경 없음)" \
+            "앱 이름|${APP_NAME}" \
+            "설치 경로|${INSTALL_DIR}" \
+            "대상 스냅샷|${CYAN}$REV_ID${NC}" \
+            "생성 시각|${CREATED_AT}" \
+            "배포 / 엔진|${DEPLOY_MODE} / ${RUNTIME_ENGINE}" \
+            "권한 모드|${MODE_DESC}"
+        echo -e "  ${BOLD}예정 작업 (시뮬레이션):${NC}"
+        echo "   1) 현재 실행 중인 서비스 중지"
+        echo "   2) 현재 상태 임시 백업 (${INSTALL_DIR}/.rollback/.pre_rollback_tmp.tar.gz)"
+        echo "   3) 현재 운영 파일 정리 후 app_files.tar.gz 압축 해제"
+        [ "$DEPLOY_MODE" = "docker" ] && echo "   4) 보존된 Docker 이미지 아카이브 로드 (${ROLLBACK_DOCKER_ARCHIVE:-없음})"
+        echo "   5) 서비스 유닛 / Cron / logrotate / tail-log 스크립트 복원 및 기동"
+        echo ""
+        log_success "DRY-RUN 완료: 시스템에 어떠한 변경도 적용되지 않았습니다."
+        exit 0
+    fi
 
     if [ "$AUTO_YES" -ne 1 ] && [ "${ROLLBACK_WIZARD_DONE:-0}" -ne 1 ]; then
         if ! tui_confirm "위 스냅샷 상태로 롤백하시겠습니까?" "N"; then

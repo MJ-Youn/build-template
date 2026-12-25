@@ -47,8 +47,9 @@ TARGET_CATALINA_HOME="${CATALINA_HOME:-}"
 SYSTEMD_EXTRA_ENV=""
 POSITIONAL_INSTALL_DIR=""
 AUTO_YES=0
+DRY_RUN=0
 
-# CLI 인자 분석 (--sudo, --root, --user, --type=..., --mode=..., --tomcat-home=..., --rollback, --no-tui, --yes, --help)
+# CLI 인자 분석 (--sudo, --root, --user, --type=..., --mode=..., --tomcat-home=..., --rollback, --no-tui, --yes, --dry-run, --help)
 for arg in "$@"; do
     case "$arg" in
         --help|-h)
@@ -61,6 +62,7 @@ for arg in "$@"; do
             echo "  --rollback                 이전 배포 스냅샷으로 롤백 (rollback_service.sh 실행)"
             echo "  --no-tui                   TUI 화면을 끄고 기존 텍스트 프롬프트 모드로 실행"
             echo "  --yes, -y                  최종 확인 요약 화면을 건너뛰고 즉시 실행"
+            echo "  --dry-run                  실제 변경 없이 사전 검증 및 실행 계획만 출력"
             echo "  --help, -h                 도움말 출력"
             exit 0
             ;;
@@ -70,6 +72,9 @@ for arg in "$@"; do
             ;;
         --yes|-y)
             AUTO_YES=1
+            ;;
+        --dry-run)
+            DRY_RUN=1
             ;;
         --rollback)
             ROLLBACK_SCRIPT="$SCRIPT_DIR/rollback_service.sh"
@@ -981,6 +986,7 @@ run_tui_install_wizard() {
     local MODE_SUBTITLE="시스템 모드 (Root / System Mode)"
     [ "$IS_USER_MODE" -eq 1 ] && MODE_SUBTITLE="일반 사용자 모드 (Non-root / User Mode · ${REAL_USER})"
     local WIZ_TITLE="🚀 Service Deployment Manager  ·  ${APP_NAME}"
+    [ "${DRY_RUN:-0}" -eq 1 ] && WIZ_TITLE="🧪 [DRY-RUN] Service Deployment Manager  ·  ${APP_NAME}"
     local STEP_LABELS="방식,엔진,경로,확인"
 
     detect_wizard_defaults
@@ -1209,6 +1215,55 @@ run_tui_install_wizard() {
     done
 }
 
+# @description --dry-run 실행 계획 리포트 출력 (실제 변경 0건)
+print_install_dry_run_plan() {
+    local target_dest="${DEST_DIR:-$DEFAULT_INSTALL_DIR}"
+    local target_log="${LOG_PATH:-$DEFAULT_LOG_BASE}"
+    local mode_label="System Mode (root)"
+    [ "$IS_USER_MODE" -eq 1 ] && mode_label="User Mode (Non-root, ${REAL_USER})"
+    local install_kind="신규 설치"
+    [ "$OVERWRITE_EXISTING" = "Y" ] && install_kind="업데이트 배포 (롤백 스냅샷 생성 예정)"
+    local tail_dir
+    tail_dir="$(get_tail_bin_dir "$IS_USER_MODE" "$USER_HOME")"
+    local svc_file="/etc/systemd/system/${APP_NAME}.service"
+    [ "$IS_USER_MODE" -eq 1 ] && svc_file="${USER_HOME}/.config/systemd/user/${APP_NAME}.service"
+
+    local engine_label="${RUNTIME_ENGINE:-jar}"
+    [ "$DEPLOY_MODE" = "docker" ] && engine_label="Container"
+
+    tui_summary_box "🧪 DRY-RUN 실행 계획 (실제 변경 없음)" \
+        "앱 이름|${APP_NAME}" \
+        "작업 유형|${install_kind}" \
+        "권한 모드|${mode_label}" \
+        "배포 방식|${DEPLOY_MODE:-docker} (${engine_label})" \
+        "설치 위치|${target_dest}" \
+        "로그 경로|${target_log}" \
+        "서비스 파일|${svc_file}" \
+        "로그 스크립트|${tail_dir}/tail-log-${APP_NAME}.sh"
+
+    echo -e "  ${BOLD}예정 작업 (시뮬레이션):${NC}"
+    if [ "$OVERWRITE_EXISTING" = "Y" ]; then
+        echo "   1) 이전 배포 상태 롤백 스냅샷 생성 (${target_dest}/.rollback/rev_*)"
+    else
+        echo "   1) 초기 설치 디렉토리 생성 및 쓰기 권한 설정 (${target_dest})"
+    fi
+    if [ "$DEPLOY_MODE" = "docker" ]; then
+        echo "   2) docker-compose.yml, bin/, config/ 복사 및 .env 생성"
+        echo "   3) Docker 이미지 로드/빌드/다운로드 및 컨테이너 서비스 등록"
+    else
+        echo "   2) bin/, config/, libs/(또는 webapps/) 복사 및 bin/.env 생성"
+        [ "$RUNTIME_ENGINE" = "tomcat" ] && echo "   2-1) Apache Tomcat(CATALINA_HOME=${TARGET_CATALINA_HOME:-미지정}) 연동"
+        echo "   3) 서비스 등록 및 기동 (${svc_file})"
+    fi
+    if [ "$IS_USER_MODE" -eq 1 ]; then
+        echo "   4) 사용자 crontab 및 tail-log-${APP_NAME}.sh 생성"
+    else
+        echo "   4) /etc/logrotate.d/${APP_NAME} (또는 cron.d) 및 tail-log-${APP_NAME}.sh 생성"
+    fi
+    echo ""
+    log_success "DRY-RUN 완료: 시스템에 어떠한 변경도 적용되지 않았습니다."
+}
+
 # @description 서비스 설치 메인 함수
 install_service() {
     WIZARD_COMPLETED=0
@@ -1220,7 +1275,9 @@ install_service() {
     else
         local MODE_SUBTITLE="시스템 모드 (Root / System Mode)"
         [ "$IS_USER_MODE" -eq 1 ] && MODE_SUBTITLE="일반 사용자 모드 (Non-root / User Mode · ${REAL_USER})"
-        tui_header "🚀 Service Deployment Manager  ·  ${APP_NAME}" "$MODE_SUBTITLE"
+        local HDR_TITLE="🚀 Service Deployment Manager  ·  ${APP_NAME}"
+        [ "${DRY_RUN:-0}" -eq 1 ] && HDR_TITLE="🧪 [DRY-RUN] Service Deployment Manager  ·  ${APP_NAME}"
+        tui_header "$HDR_TITLE" "$MODE_SUBTITLE"
         check_and_handle_existing_service
     fi
 
@@ -1235,6 +1292,18 @@ install_service() {
 
     # 3. 일반 사용자 모드 사전 유효성 검증
     validate_user_mode_prerequisites
+
+    # 4. --dry-run 모드일 경우 실제 변경 없이 실행 계획만 출력 후 종료
+    if [ "${DRY_RUN:-0}" -eq 1 ]; then
+        if [ -z "$DEST_DIR" ]; then
+            DEST_DIR="$DEFAULT_INSTALL_DIR"
+        fi
+        if [ -z "$LOG_PATH" ]; then
+            LOG_PATH="$DEFAULT_LOG_BASE"
+        fi
+        print_install_dry_run_plan
+        return 0
+    fi
 
     if [ "$DEPLOY_MODE" = "docker" ]; then
         install_docker_mode

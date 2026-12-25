@@ -41,6 +41,7 @@ fi
 
 # 배포 권한 모드 설정: 기본값은 일반 사용자(Non-root) 배포 모드 (Default: User Mode)
 IS_USER_MODE=1
+DRY_RUN=0
 
 # 시스템/루트(sudo) 배포 모드 환경변수 감지
 if [ "${SUDO_MODE:-}" = "true" ] || [ "${ROOT_MODE:-}" = "true" ] || [ "${USE_SUDO:-}" = "true" ] || [ "${SYSTEM_MODE:-}" = "true" ]; then
@@ -56,12 +57,16 @@ for arg in "$@"; do
             echo "  --sudo, --root, --system   시스템(root) 모드로 설치된 서비스 제거"
             echo "  --user, --non-root         일반 사용자(Non-root) 모드로 설치된 서비스 제거 (기본값)"
             echo "  --no-tui                   TUI 화면을 끄고 기존 텍스트 프롬프트 모드로 실행"
+            echo "  --dry-run                  실제 삭제 없이 제거 대상 및 계획만 출력"
             echo "  --help, -h                 도움말 출력"
             exit 0
             ;;
         --no-tui)
             NO_TUI=1
             export NO_TUI
+            ;;
+        --dry-run)
+            DRY_RUN=1
             ;;
         --sudo|--root|--system|--system-mode)
             IS_USER_MODE=0
@@ -320,7 +325,37 @@ uninstall_service() {
         log_warning "이 작업은 되돌릴 수 없습니다."
         detect_deploy_mode
         log_info "제거 대상 배포 방식: $DEPLOY_MODE"
-        confirm_uninstall
+        if [ "${DRY_RUN:-0}" -ne 1 ]; then
+            confirm_uninstall
+        fi
+    fi
+
+    # DRY-RUN 모드: 실제 삭제 없이 계획 리포트만 출력 후 종료
+    if [ "${DRY_RUN:-0}" -eq 1 ]; then
+        resolve_uninstall_log_path
+        local tail_script
+        tail_script="$(get_tail_bin_dir "$IS_USER_MODE" "$USER_HOME")/tail-log-${APP_NAME}.sh"
+        local svc_file="/etc/systemd/system/${APP_NAME}.service"
+        [ "$IS_USER_MODE" -eq 1 ] && svc_file="${USER_HOME}/.config/systemd/user/${APP_NAME}.service"
+
+        tui_summary_box "🧪 DRY-RUN 삭제 계획 (실제 변경 없음)" \
+            "앱 이름|${APP_NAME}" \
+            "배포 방식|${DEPLOY_MODE}" \
+            "설치 경로|${INSTALL_DIR}" \
+            "서비스 파일|${svc_file}" \
+            "감지 로그 경로|${DETECTED_LOG_PATH}" \
+            "로그 스크립트|${tail_script}"
+
+        echo -e "  ${BOLD}예정 작업 (시뮬레이션):${NC}"
+        [ "$DEPLOY_MODE" = "docker" ] && echo "   1) docker compose down 컨테이너 정리"
+        echo "   2) 서비스 중지, 비활성화 및 서비스 유닛 삭제"
+        echo "   3) Cron / logrotate 설정 제거"
+        echo "   4) 로그 디렉토리 삭제 여부 확인 (${DETECTED_LOG_PATH})"
+        [ "$DEPLOY_MODE" = "docker" ] && echo "   5) Docker 이미지 삭제 여부 확인"
+        echo "   6) 유틸리티 스크립트(${tail_script}) 및 설치 경로(${INSTALL_DIR}) 삭제"
+        echo ""
+        log_success "DRY-RUN 완료: 어떠한 파일이나 서비스도 삭제되지 않았습니다."
+        return 0
     fi
 
     # 1. 서비스 중지 및 비활성화
