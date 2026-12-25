@@ -1199,15 +1199,17 @@ run_tui_install_wizard() {
                     step=1
                     continue
                 else
-                    tui_screen_exit
                     WIZARD_COMPLETED=1
-                    tui_summary_box "📋 확정된 배포 설정" \
-                        "앱 이름|${APP_NAME}" \
-                        "작업 유형|${install_kind}" \
-                        "권한 모드|${mode_label}" \
-                        "배포 방식|${DEPLOY_MODE:-docker} (${engine_label})" \
-                        "설치 위치|${DEST_DIR:-$DEFAULT_INSTALL_DIR}" \
-                        "로그 경로|${LOG_PATH:-$DEFAULT_LOG_BASE}"
+                    if [ "${DRY_RUN:-0}" -ne 1 ]; then
+                        tui_screen_exit
+                        tui_summary_box "📋 확정된 배포 설정" \
+                            "앱 이름|${APP_NAME}" \
+                            "작업 유형|${install_kind}" \
+                            "권한 모드|${mode_label}" \
+                            "배포 방식|${DEPLOY_MODE:-docker} (${engine_label})" \
+                            "설치 위치|${DEST_DIR:-$DEFAULT_INSTALL_DIR}" \
+                            "로그 경로|${LOG_PATH:-$DEFAULT_LOG_BASE}"
+                    fi
                     return 0
                 fi
                 ;;
@@ -1291,9 +1293,13 @@ install_service() {
     fi
 
     # 3. 일반 사용자 모드 사전 유효성 검증
-    validate_user_mode_prerequisites
+    if [ "${DRY_RUN:-0}" -eq 1 ] && tui_is_alt_screen; then
+        validate_user_mode_prerequisites >/dev/null 2>&1 || { tui_screen_exit; validate_user_mode_prerequisites; }
+    else
+        validate_user_mode_prerequisites
+    fi
 
-    # 4. --dry-run 모드일 경우 실행 계획 출력 (대화형 터미널에서는 기본값=종료로 실제 실행 전환 선택 가능)
+    # 4. --dry-run 모드일 경우 실행 계획 출력 (풀스크린 유지, 기본값=종료로 실제 실행 전환 선택 가능)
     if [ "${DRY_RUN:-0}" -eq 1 ]; then
         if [ -z "$DEST_DIR" ]; then
             DEST_DIR="$DEFAULT_INSTALL_DIR"
@@ -1301,24 +1307,34 @@ install_service() {
         if [ -z "$LOG_PATH" ]; then
             LOG_PATH="$DEFAULT_LOG_BASE"
         fi
-        print_install_dry_run_plan
 
         if tui_is_enabled && [ "${AUTO_YES:-0}" -ne 1 ]; then
+            local MODE_SUBTITLE="시스템 모드 (Root / System Mode)"
+            [ "$IS_USER_MODE" -eq 1 ] && MODE_SUBTITLE="일반 사용자 모드 (Non-root / User Mode · ${REAL_USER})"
+            tui_screen_enter
+            tui_frame_begin "🧪 [DRY-RUN] Service Deployment Manager  ·  ${APP_NAME}" "$MODE_SUBTITLE" 4 "방식,엔진,경로,실행 계획"
+            print_install_dry_run_plan
+
             local dry_action=""
             if tui_select dry_action "드라이런 검증이 완료되었습니다. 어떻게 진행할까요?" 0 \
                 "exit|여기서 종료 (변경 없음)|아무 작업도 하지 않고 안전하게 종료" \
                 "run|이 계획대로 실제 실행하기|위 설정 그대로 설치 및 서비스 등록 진행"; then
+                tui_screen_exit
                 if [ "$dry_action" = "run" ]; then
                     DRY_RUN=0
                     WIZARD_COMPLETED=1
                     log_info "드라이런 계획대로 실제 배포를 시작합니다."
                 else
+                    log_info "DRY-RUN 완료: 변경 사항 없이 종료되었습니다."
                     return 0
                 fi
             else
+                tui_screen_exit
+                log_info "DRY-RUN 완료: 변경 사항 없이 종료되었습니다."
                 return 0
             fi
         else
+            print_install_dry_run_plan
             return 0
         fi
     fi

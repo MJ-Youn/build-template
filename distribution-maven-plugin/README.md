@@ -7,7 +7,7 @@
 - **JDK Requirement**: Java 25 이상
 - **GroupId**: `io.github.mj-youn`
 - **ArtifactId**: `distribution-maven-plugin`
-- **Version**: `4.1.1`
+- **Version**: `4.1.2`
 - **Goals**:
     - `package`: 표준 배포 Zip 아카이브 생성 (JAR / Tomcat 통합 지원)
     - `packageJar`: Spring Boot Executable JAR 배포 전용 Zip 아카이브 생성
@@ -84,7 +84,7 @@
         <plugin>
             <groupId>io.github.mj-youn</groupId>
             <artifactId>distribution-maven-plugin</artifactId>
-            <version>4.1.1</version>
+            <version>4.1.2</version>
             <executions>
                 <execution>
                     <phase>package</phase>

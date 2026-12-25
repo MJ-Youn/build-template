@@ -20,7 +20,7 @@
     - The repository root `/scripts` and `/docker` folders act as the single authoritative source.
     - Both plugins pull assets directly from the root templates during build, completely eliminating script drift.
     - A single `./gradlew publishAllPlugins` command publishes updates simultaneously to **Gradle Plugin Portal** and **Maven Central**.
-4. **🖥️ Full-Screen TUI & Mouse Support (v4.1.1+)**:
+4. **🖥️ Full-Screen TUI & Mouse Support (v4.1.2+)**:
     - `install_service.sh`, `rollback_service.sh`, and `uninstall_service.sh` provide a **zero-dependency Pure Bash full-screen ANSI TUI** (`Alternate Screen Buffer` + **SGR mouse click/wheel**).
     - On re-deployment, selecting update from the hub menu **skips steps 1–3** and jumps straight to the final summary card with inherited settings.
     - Automatically falls back to plain prompts in non-TTY / CI environments or with `--no-tui` / `--yes`. (Set `TUI_MOUSE=0` to disable mouse tracking.)
@@ -42,7 +42,7 @@ Apply the appropriate plugin according to your project's build tool:
 
 ```groovy
 plugins {
-    id 'io.github.mj-youn.distribution' version '4.1.1'
+    id 'io.github.mj-youn.distribution' version '4.1.2'
 }
 ```
 
@@ -64,7 +64,7 @@ plugins {
         <plugin>
             <groupId>io.github.mj-youn</groupId>
             <artifactId>distribution-maven-plugin</artifactId>
-            <version>4.1.1</version>
+            <version>4.1.2</version>
             <executions>
                 <execution>
                     <goals><goal>package</goal></goals>

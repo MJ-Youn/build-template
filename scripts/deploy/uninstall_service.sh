@@ -330,13 +330,18 @@ uninstall_service() {
         fi
     fi
 
-    # DRY-RUN 모드: 계획 리포트 출력 (대화형 터미널에서는 기본값=종료로 실제 삭제 전환 선택 가능)
+    # DRY-RUN 모드: 계획 리포트 출력 (풀스크린 유지, 기본값=종료로 실제 삭제 전환 선택 가능)
     if [ "${DRY_RUN:-0}" -eq 1 ]; then
         resolve_uninstall_log_path
         local tail_script
         tail_script="$(get_tail_bin_dir "$IS_USER_MODE" "$USER_HOME")/tail-log-${APP_NAME}.sh"
         local svc_file="/etc/systemd/system/${APP_NAME}.service"
         [ "$IS_USER_MODE" -eq 1 ] && svc_file="${USER_HOME}/.config/systemd/user/${APP_NAME}.service"
+
+        if tui_is_enabled; then
+            tui_screen_enter
+            tui_frame_begin "🧪 [DRY-RUN] 서비스 삭제  ·  ${APP_NAME}" "설치 디렉토리: ${INSTALL_DIR}" 3 "방식 선택,삭제 옵션,실행 계획"
+        fi
 
         tui_summary_box "🧪 DRY-RUN 삭제 계획 (실제 변경 없음)" \
             "앱 이름|${APP_NAME}" \
@@ -361,13 +366,17 @@ uninstall_service() {
             if tui_select dry_action "드라이런 검증이 완료되었습니다. 어떻게 진행할까요?" 0 \
                 "exit|여기서 종료 (변경 없음)|어떠한 파일이나 서비스도 삭제하지 않고 종료" \
                 "run|이 계획대로 실제 삭제하기|위 대상 서비스 및 파일 삭제 진행"; then
+                tui_screen_exit
                 if [ "$dry_action" = "run" ]; then
                     DRY_RUN=0
                     log_info "드라이런 계획대로 실제 삭제를 시작합니다."
                 else
+                    log_info "DRY-RUN 완료: 변경 사항 없이 종료되었습니다."
                     return 0
                 fi
             else
+                tui_screen_exit
+                log_info "DRY-RUN 완료: 변경 사항 없이 종료되었습니다."
                 return 0
             fi
         else

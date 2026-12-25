@@ -842,6 +842,10 @@ rollback_service() {
         "권한 모드|${MODE_DESC}"
 
     if [ "${DRY_RUN:-0}" -eq 1 ]; then
+        if tui_is_enabled && [ "${AUTO_YES:-0}" -ne 1 ]; then
+            tui_screen_enter
+            tui_frame_begin "🧪 [DRY-RUN] 서비스 롤백  ·  ${APP_NAME}" "대상 설치 경로: ${INSTALL_DIR}" 2 "스냅샷 선택,실행 계획,복원"
+        fi
         tui_summary_box "🧪 DRY-RUN 롤백 계획 (실제 변경 없음)" \
             "앱 이름|${APP_NAME}" \
             "설치 경로|${INSTALL_DIR}" \
@@ -863,14 +867,18 @@ rollback_service() {
             if tui_select dry_action "드라이런 검증이 완료되었습니다. 어떻게 진행할까요?" 0 \
                 "exit|여기서 종료 (변경 없음)|아무 작업도 하지 않고 안전하게 종료" \
                 "run|이 계획대로 실제 롤백하기|위 스냅샷 상태로 즉시 복원 진행"; then
+                tui_screen_exit
                 if [ "$dry_action" = "run" ]; then
                     DRY_RUN=0
                     ROLLBACK_WIZARD_DONE=1
                     log_info "드라이런 계획대로 실제 롤백을 시작합니다."
                 else
+                    log_info "DRY-RUN 완료: 변경 사항 없이 종료되었습니다."
                     exit 0
                 fi
             else
+                tui_screen_exit
+                log_info "DRY-RUN 완료: 변경 사항 없이 종료되었습니다."
                 exit 0
             fi
         else

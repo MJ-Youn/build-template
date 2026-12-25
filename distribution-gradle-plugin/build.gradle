@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'io.github.mj-youn'
-version = '4.1.1'
+version = '4.1.2'
 description = 'Gradle distribution packaging plugin with embedded scripts and file-level override'
 
 java {
