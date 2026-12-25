@@ -1293,7 +1293,7 @@ install_service() {
     # 3. 일반 사용자 모드 사전 유효성 검증
     validate_user_mode_prerequisites
 
-    # 4. --dry-run 모드일 경우 실제 변경 없이 실행 계획만 출력 후 종료
+    # 4. --dry-run 모드일 경우 실행 계획 출력 (대화형 터미널에서는 기본값=종료로 실제 실행 전환 선택 가능)
     if [ "${DRY_RUN:-0}" -eq 1 ]; then
         if [ -z "$DEST_DIR" ]; then
             DEST_DIR="$DEFAULT_INSTALL_DIR"
@@ -1302,7 +1302,25 @@ install_service() {
             LOG_PATH="$DEFAULT_LOG_BASE"
         fi
         print_install_dry_run_plan
-        return 0
+
+        if tui_is_enabled && [ "${AUTO_YES:-0}" -ne 1 ]; then
+            local dry_action=""
+            if tui_select dry_action "드라이런 검증이 완료되었습니다. 어떻게 진행할까요?" 0 \
+                "exit|여기서 종료 (변경 없음)|아무 작업도 하지 않고 안전하게 종료" \
+                "run|이 계획대로 실제 실행하기|위 설정 그대로 설치 및 서비스 등록 진행"; then
+                if [ "$dry_action" = "run" ]; then
+                    DRY_RUN=0
+                    WIZARD_COMPLETED=1
+                    log_info "드라이런 계획대로 실제 배포를 시작합니다."
+                else
+                    return 0
+                fi
+            else
+                return 0
+            fi
+        else
+            return 0
+        fi
     fi
 
     if [ "$DEPLOY_MODE" = "docker" ]; then

@@ -578,7 +578,23 @@ delete_snapshot() {
     if [ "${DRY_RUN:-0}" -eq 1 ]; then
         log_info "[DRY-RUN] 삭제 예정 스냅샷: $REV_TO_DEL ($TARGET_DIR, 크기: ${SNAP_SIZE:-unknown})"
         log_success "DRY-RUN 완료: 실제 삭제는 수행되지 않았습니다."
-        return 0
+        if tui_is_enabled && [ "${AUTO_YES:-0}" -ne 1 ]; then
+            local dry_action=""
+            if tui_select dry_action "드라이런 검증이 완료되었습니다. 어떻게 진행할까요?" 0 \
+                "exit|여기서 종료 (변경 없음)|스냅샷을 삭제하지 않고 안전하게 종료" \
+                "run|이 계획대로 실제 삭제하기|위 스냅샷을 실제로 삭제 진행"; then
+                if [ "$dry_action" = "run" ]; then
+                    DRY_RUN=0
+                    AUTO_YES=1
+                else
+                    return 0
+                fi
+            else
+                return 0
+            fi
+        else
+            return 0
+        fi
     fi
 
     if [ "$AUTO_YES" -ne 1 ]; then
@@ -632,7 +648,23 @@ clear_snapshots() {
     if [ "${DRY_RUN:-0}" -eq 1 ]; then
         log_info "[DRY-RUN] 전체 삭제 예정 스냅샷: ${#REVS[@]}개 ($ROLLBACK_BASE, 총 크기: ${TOTAL_SIZE:-unknown})"
         log_success "DRY-RUN 완료: 실제 삭제는 수행되지 않았습니다."
-        return 0
+        if tui_is_enabled && [ "${AUTO_YES:-0}" -ne 1 ]; then
+            local dry_action=""
+            if tui_select dry_action "드라이런 검증이 완료되었습니다. 어떻게 진행할까요?" 0 \
+                "exit|여기서 종료 (변경 없음)|스냅샷을 삭제하지 않고 안전하게 종료" \
+                "run|이 계획대로 전체 삭제하기|보관 중인 모든 스냅샷을 실제로 삭제 진행"; then
+                if [ "$dry_action" = "run" ]; then
+                    DRY_RUN=0
+                    AUTO_YES=1
+                else
+                    return 0
+                fi
+            else
+                return 0
+            fi
+        else
+            return 0
+        fi
     fi
 
     if [ "$AUTO_YES" -ne 1 ]; then
@@ -825,7 +857,25 @@ rollback_service() {
         echo "   5) 서비스 유닛 / Cron / logrotate / tail-log 스크립트 복원 및 기동"
         echo ""
         log_success "DRY-RUN 완료: 시스템에 어떠한 변경도 적용되지 않았습니다."
-        exit 0
+
+        if tui_is_enabled && [ "${AUTO_YES:-0}" -ne 1 ]; then
+            local dry_action=""
+            if tui_select dry_action "드라이런 검증이 완료되었습니다. 어떻게 진행할까요?" 0 \
+                "exit|여기서 종료 (변경 없음)|아무 작업도 하지 않고 안전하게 종료" \
+                "run|이 계획대로 실제 롤백하기|위 스냅샷 상태로 즉시 복원 진행"; then
+                if [ "$dry_action" = "run" ]; then
+                    DRY_RUN=0
+                    ROLLBACK_WIZARD_DONE=1
+                    log_info "드라이런 계획대로 실제 롤백을 시작합니다."
+                else
+                    exit 0
+                fi
+            else
+                exit 0
+            fi
+        else
+            exit 0
+        fi
     fi
 
     if [ "$AUTO_YES" -ne 1 ] && [ "${ROLLBACK_WIZARD_DONE:-0}" -ne 1 ]; then

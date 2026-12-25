@@ -16,7 +16,7 @@
 
 ```groovy
 plugins {
-    id 'io.github.mj-youn.distribution' version '4.1.0'
+    id 'io.github.mj-youn.distribution' version '4.1.1'
 }
 ```
 
@@ -50,7 +50,7 @@ For complete English documentation, see [**distribution-gradle-plugin/README.md*
     - 본 저장소의 루트 `/scripts`와 `/docker`가 유일한 마스터 원본입니다.
     - 플러그인 빌드 시 루트의 마스터 자원을 자동으로 끌어가므로 스크립트 중복 관리가 0개입니다.
     - `./gradlew publishAllPlugins` 명령 한 줄로 **Gradle Plugin Portal**과 **Maven Central**에 동시에 최신 버전을 배포합니다.
-4. **🖥️ 풀스크린 TUI & 마우스 지원 (v4.1.0+)**:
+4. **🖥️ 풀스크린 TUI & 마우스 지원 (v4.1.1+)**:
     - `install_service.sh`, `rollback_service.sh`, `uninstall_service.sh`가 **외부 의존성 없는 Pure Bash 풀스크린 ANSI TUI** (`Alternate Screen Buffer` + **SGR 마우스 클릭/스크롤 휠**)로 동작합니다.
     - 기존 설치 감지 시 허브 메뉴에서 업데이트 배포를 선택하면 **1~3단계를 생략**하고 기존 설정을 승계해 최종 확인 화면으로 직행합니다.
     - 비대화형(CI/CD), `--no-tui`, `--yes` 옵션에서는 기존 텍스트 프롬프트/자동 실행 모드로 자동 폴백됩니다. (`TUI_MOUSE=0`으로 마우스 비활성화 가능)
@@ -72,7 +72,7 @@ For complete English documentation, see [**distribution-gradle-plugin/README.md*
 
 ```groovy
 plugins {
-    id 'io.github.mj-youn.distribution' version '4.1.0'
+    id 'io.github.mj-youn.distribution' version '4.1.1'
 }
 ```
 
@@ -94,7 +94,7 @@ plugins {
         <plugin>
             <groupId>io.github.mj-youn</groupId>
             <artifactId>distribution-maven-plugin</artifactId>
-            <version>4.1.0</version>
+            <version>4.1.1</version>
             <executions>
                 <execution>
                     <goals><goal>package</goal></goals>
@@ -140,7 +140,7 @@ Gradle 프레임워크 기본 내장 `help` 태스크와의 충돌을 방지하�
     ```text
     > Task :distHelp
     ================================================================================
-    🚀 [Distribution Plugin 4.1.0] 빌드 및 배포 가이드
+    🚀 [Distribution Plugin 4.1.1] 빌드 및 배포 가이드
     ================================================================================
 
     [📦 JAR 모드 명령어 (Executable JAR 배포)]
@@ -212,9 +212,9 @@ Maven 플러그인은 표준 문법인 `플러그인Prefix:Goal` 형식으로 �
 - **실행 결과 샘플**:
 
     ```text
-    [INFO] --- distribution:4.1.0:help (default-cli) @ my-service ---
+    [INFO] --- distribution:4.1.1:help (default-cli) @ my-service ---
     [INFO] ================================================================================
-    🚀 [Distribution Maven Plugin 4.1.0] 빌드 및 배포 가이드
+    🚀 [Distribution Maven Plugin 4.1.1] 빌드 및 배포 가이드
     ================================================================================
 
     [📦 JAR 모드 명령어 (Executable JAR 배포)]

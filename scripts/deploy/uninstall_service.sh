@@ -330,7 +330,7 @@ uninstall_service() {
         fi
     fi
 
-    # DRY-RUN 모드: 실제 삭제 없이 계획 리포트만 출력 후 종료
+    # DRY-RUN 모드: 계획 리포트 출력 (대화형 터미널에서는 기본값=종료로 실제 삭제 전환 선택 가능)
     if [ "${DRY_RUN:-0}" -eq 1 ]; then
         resolve_uninstall_log_path
         local tail_script
@@ -355,7 +355,24 @@ uninstall_service() {
         echo "   6) 유틸리티 스크립트(${tail_script}) 및 설치 경로(${INSTALL_DIR}) 삭제"
         echo ""
         log_success "DRY-RUN 완료: 어떠한 파일이나 서비스도 삭제되지 않았습니다."
-        return 0
+
+        if tui_is_enabled; then
+            local dry_action=""
+            if tui_select dry_action "드라이런 검증이 완료되었습니다. 어떻게 진행할까요?" 0 \
+                "exit|여기서 종료 (변경 없음)|어떠한 파일이나 서비스도 삭제하지 않고 종료" \
+                "run|이 계획대로 실제 삭제하기|위 대상 서비스 및 파일 삭제 진행"; then
+                if [ "$dry_action" = "run" ]; then
+                    DRY_RUN=0
+                    log_info "드라이런 계획대로 실제 삭제를 시작합니다."
+                else
+                    return 0
+                fi
+            else
+                return 0
+            fi
+        else
+            return 0
+        fi
     fi
 
     # 1. 서비스 중지 및 비활성화
